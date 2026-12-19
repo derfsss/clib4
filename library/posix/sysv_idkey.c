@@ -45,7 +45,13 @@ GetUndo(struct Clib4Resource *res, int id, int create) {
     si = GetIPCById(&res->semcx.keymap, id);
     if (si == NULL)
         return NULL;
-    made = __calloc_r(__clib4, 1, sizeof(struct UndoInfo) + sizeof(int32) * si->sem_nsems);
+    /* The record hangs off the program's node in the shared children map and is freed
+     * with FreeVec() when the program ends or the library is expunged, so it comes from
+     * system memory rather than the program's own allocator. */
+    made = AllocVecTags(sizeof(struct UndoInfo) + sizeof(int32) * si->sem_nsems,
+                        AVT_Type, MEMF_SHARED,
+                        AVT_ClearWithValue, 0,
+                        TAG_DONE);
     if (made == NULL)
         return NULL;
     made->Id = id;
@@ -63,7 +69,7 @@ GetUndo(struct Clib4Resource *res, int id, int create) {
     ReleaseSemaphore(&res->mapLock);
 
     if (made != NULL)
-        __free_r(__clib4, made);
+        FreeVec(made);
     return ui;
 }
 

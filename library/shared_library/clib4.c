@@ -362,6 +362,17 @@ static void freeEnvironment(struct _clib4 *__clib4) {
     __clib4->__environment = NULL;
 }
 
+/* A process has one SEM_UNDO record per semaphore set it used, linked through Next. */
+static void freeUndoRecords(struct UndoInfo *ui) {
+    struct UndoInfo *next;
+
+    while (ui != NULL) {
+        next = ui->Next;
+        IExec->FreeVec(ui);
+        ui = next;
+    }
+}
+
 /* Try to find external CTOR/DTOR lists from the executable
  * This allows automatic handling of C++ destructors for -nostartfiles executables
  */
@@ -799,8 +810,7 @@ BPTR libExpunge(struct LibraryManagerInterface *Self) {
         void *item;
         while (hashmap_iter(res->children, &iter, &item)) {
             const struct Clib4Node *node = item;
-            if (node->undo)
-                IExec->FreeVec(node->undo);
+            freeUndoRecords(node->undo);
             /* Nodes left behind by processes that never ran libClose
              * (e.g. crashed) still own their spawnedProcesses hashmap
              * and possibly fd-inherit specs never consumed by children. */
@@ -966,8 +976,7 @@ BPTR libClose(struct LibraryManagerInterface *Self) {
                     }
                     hashmap_free(node->spawnedProcesses);
                 }
-                if (node->undo)
-                    IExec->FreeVec(node->undo);
+                freeUndoRecords(node->undo);
                 hashmap_delete(res->children, node);
                 break;
             }
