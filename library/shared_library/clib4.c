@@ -946,7 +946,8 @@ BPTR libClose(struct LibraryManagerInterface *Self) {
         __clib4->__lib_open_count = 0;
 
         /* Call external destructors only for -nostartfiles executables.
-         * For normal executables, call_main() already calls _end_ctors(__EXT_DTOR_LIST__).
+         * For normal executables, call_main() already calls _end_ctors(__EXT_DTOR_LIST__),
+         * and if _main() failed before call_main(), no constructor has run.
          */
         if (!__clib4->__call_main_executed && __clib4->__external_dtors != NULL && !__clib4->__external_dtors_called) {
             SHOWMSG("Calling external dtors (auto-discovered from -nostartfiles exe)");

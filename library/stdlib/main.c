@@ -113,10 +113,7 @@ call_main(
     volatile int next_dtor = 1;
 
     ENTER();
-    
-    /* Mark that call_main() is being executed (normal executable, not -nostartfiles) */
-    __clib4->__call_main_executed = TRUE;
-    
+
     /* This plants the return buffer for _exit(). */
     if (setjmp(__clib4->__exit_jmp_buf) != 0) {
         D(("Back from longjmp"));
@@ -235,6 +232,12 @@ _main(
     oldClib4Data = (APTR) me->pr_UID;
 
     __clib4->__WBenchMsg = sms;
+
+    /* The program came in through the start-up code, so call_main() is the
+       one that runs its constructors and destructors. Set this before
+       anything can fail: if start-up ends before call_main(), no constructor
+       has run, and libClose() must not run the destructors either. */
+    __clib4->__call_main_executed = TRUE;
 
     SHOWMSG("stdlib_program_name_init");
     if (!stdlib_program_name_init()) {

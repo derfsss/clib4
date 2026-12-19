@@ -561,7 +561,8 @@ struct _clib4 {
 	void (**__external_dtors)(void);
 	BOOL __external_dtors_called;
 	
-	/* Flag to track if call_main() was executed (normal executable)
+	/* Set by _main() when the program came in through the start-up code (normal executable),
+	 * whether or not call_main() was reached.
 	 * If FALSE, we're in a -nostartfiles executable and need to call destructors in libClose()
 	 */
 	BOOL __call_main_executed;
