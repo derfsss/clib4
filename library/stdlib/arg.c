@@ -87,8 +87,9 @@ arg_init() {
            feed and blank spaces if necessary. */
         arg_str = (const unsigned char *) GetArgStr();
         if (arg_str == NULL) {
-            /* maybe we are on a library so don't check for startup args */
-            goto out;
+            /* A process started without an argument string (no
+               NP_Arguments) has no arguments: argc is 1. */
+            arg_str = (const unsigned char *) "";
         }
 
         while (is_space(*arg_str))
