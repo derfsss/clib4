@@ -739,11 +739,10 @@ struct Clib4Library *libOpen(struct LibraryManagerInterface *Self, uint32 versio
 
             /* The following code will be executed if the program is to keep
                running in the shell or was launched from Workbench. */
-            res->oldPriority = me->pr_Task.tc_Node.ln_Pri;
 
-            /* Change the task priority, if requested. */
+            /* Change the task priority, if requested. libClose() restores it. */
             if (-128 <= __clib4->__priority && __clib4->__priority <= 127)
-                IExec->SetTaskPri((struct Task *) me, __clib4->__priority);
+                __clib4->__old_priority = IExec->SetTaskPri((struct Task *) me, __clib4->__priority);
 
             /* Set __current_path_name to a valid value */
             UBYTE current_dir_name[256] = {0};
@@ -913,8 +912,9 @@ BPTR libClose(struct LibraryManagerInterface *Self) {
         SHOWMSG("Done. All clib4 exit functions called");
 
         /* Now safe to restore task priority and deallocate resources */
-        /* Restore the task priority. */
-        IExec->SetTaskPri((struct Task *) me, res->oldPriority);
+        /* Restore the task priority, if libOpen() changed it. */
+        if (-128 <= __clib4->__priority && __clib4->__priority <= 127)
+            IExec->SetTaskPri((struct Task *) me, __clib4->__old_priority);
 
         /* Free environment memory */
         if (__clib4->__environment_allocated) {

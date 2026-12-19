@@ -675,6 +675,10 @@ struct _clib4 {
     /* The default random() state table, one per program. x points into it
      * until initstate() or setstate() selects a table of the caller's. */
     uint32_t __random_state[32];
+
+    /* The task priority before libOpen() applied __priority, put back by
+     * libClose(). Only valid if __priority is in the range -128..127. */
+    int __old_priority;
 };
 
 #ifndef __getClib4
