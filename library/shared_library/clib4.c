@@ -411,15 +411,17 @@ __call_external_dtors(void (**__DTOR_LIST__)(void)) {
     D(bug("__call_external_dtors: Called but ignored (auto-discovery enabled)\n"));
 }
 
+/* Each interface is dropped before its library or device is closed: the
+ * close may expunge it, and the interface with it. */
 static void closeLibraries() {
+    if (ITimer != NULL) {
+        IExec->DropInterface((struct Interface *) ITimer);
+        ITimer = NULL;
+    }
+
     if (TimeReq != NULL) {
         closeTimer(TimeReq);
         TimeReq = NULL;
-    }
-
-    if (__UtilityBase != NULL) {
-        IExec->CloseLibrary(__UtilityBase);
-        __UtilityBase = NULL;
     }
 
     if (__IUtility != NULL) {
@@ -427,9 +429,9 @@ static void closeLibraries() {
         __IUtility = NULL;
     }
 
-    if (__ElfBase != NULL) {
-        IExec->CloseLibrary(__ElfBase);
-        __ElfBase = NULL;
+    if (__UtilityBase != NULL) {
+        IExec->CloseLibrary(__UtilityBase);
+        __UtilityBase = NULL;
     }
 
     if (__IElf != NULL) {
@@ -437,14 +439,19 @@ static void closeLibraries() {
         __IElf = NULL;
     }
 
-    if (DOSBase != NULL) {
-        IExec->CloseLibrary(DOSBase);
-        DOSBase = NULL;
+    if (__ElfBase != NULL) {
+        IExec->CloseLibrary(__ElfBase);
+        __ElfBase = NULL;
     }
 
     if (IDOS != NULL) {
         IExec->DropInterface((struct Interface *) IDOS);
         IDOS = NULL;
+    }
+
+    if (DOSBase != NULL) {
+        IExec->CloseLibrary(DOSBase);
+        DOSBase = NULL;
     }
 }
 
