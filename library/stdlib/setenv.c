@@ -43,7 +43,6 @@ setenv(const char *original_name, const char *original_value, int overwrite) {
 	/* Only deal with a pointer to environ, to work around subtle bugs with shared
 		libraries and/or small data systems where the user declares his own 'environ'.  */
 	char ***p_environ = &environ;
-	static int alloced; /* if allocated space before */
 	register char *C;
 	int l_value, offset;
 
@@ -89,17 +88,20 @@ setenv(const char *original_name, const char *original_value, int overwrite) {
 		register char **P;
 		for (P = *p_environ, cnt = 0; *P; ++P, ++cnt)
 			;
-		if (alloced) {
-			/* just increase size */
-			*p_environ = (char**) realloc((char*) environ, (sizeof(char*) * (cnt + 2)));
-			if (!*p_environ) {
+		/* Whether environ is a heap block is a property of this program's
+		   context: libOpen() leaves it pointing to a static empty table when
+		   the environment could not be copied. */
+		if (__clib4->__environment_allocated) {
+			/* just increase size; on failure the old table stays valid */
+			P = (char**) realloc((char*) *p_environ, (sizeof(char*) * (cnt + 2)));
+			if (!P) {
 				MutexRelease(__clib4->__environment_lock);
 				return -1;
 			}
+			*p_environ = P;
 		}
 		else {
 			/* get new space */
-			alloced = 1; /* copy old entries into it */
 			P = (char**) malloc((sizeof(char*) * (cnt + 2)));
 			if (!P) {
 				MutexRelease(__clib4->__environment_lock);
@@ -107,6 +109,8 @@ setenv(const char *original_name, const char *original_value, int overwrite) {
 			}
 			bcopy((char*) *p_environ, (char*) P, cnt * sizeof(char*));
 			*p_environ = P;
+			/* libClose() frees the table from now on */
+			__clib4->__environment_allocated = TRUE;
 		}
 		(*p_environ)[cnt + 1] = NULL;
 		offset = cnt;
