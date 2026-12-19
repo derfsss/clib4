@@ -546,6 +546,7 @@ struct Clib4Library *libOpen(struct LibraryManagerInterface *Self, uint32 versio
 	struct Library *ExpansionBase = IExec->OpenLibrary("expansion.library", 53L);
 	if (ExpansionBase == NULL) {
 		SHOWMSG("Cannot open expansopn library!");
+		--libBase->libNode.lib_OpenCnt;
 		return NULL;
 	}
 
@@ -554,6 +555,7 @@ struct Clib4Library *libOpen(struct LibraryManagerInterface *Self, uint32 versio
 		SHOWMSG("Cannot obtain expansion interface!");
 		IExec->CloseLibrary(ExpansionBase);
 		ExpansionBase = NULL;
+		--libBase->libNode.lib_OpenCnt;
 		return NULL;
 	}
 
