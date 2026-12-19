@@ -87,13 +87,17 @@ _start_ctors(void (*__CTOR_LIST__[])(void)) {
     }
 }
 
+/* *next is the index of the next destructor to call. It is advanced before
+   each call, so that if a destructor drops into exit(), the walk can be
+   resumed with the following destructor and none is called twice. */
 static void
-_end_ctors(void (*__DTOR_LIST__[])(void)) {
-    int i = 1;
+_end_ctors(void (*__DTOR_LIST__[])(void), volatile int *next) {
+    void (*dtor)(void);
 
-    while (__DTOR_LIST__[i]) {
-        D(("Calling dtor %ld", i));
-        __DTOR_LIST__[i++]();
+    while ((dtor = __DTOR_LIST__[*next]) != NULL) {
+        D(("Calling dtor %ld", *next));
+        (*next)++;
+        dtor();
     }
 }
 
@@ -106,6 +110,7 @@ call_main(
         void (*__EXT_DTOR_LIST__[])(void),
         struct _clib4 *__clib4) {
     volatile LONG saved_io_err;
+    volatile int next_dtor = 1;
 
     ENTER();
     
@@ -182,7 +187,7 @@ out:
 
     /* Go through the destructor list */
     SHOWMSG("invoking external destructors in reverse order");
-    _end_ctors(__EXT_DTOR_LIST__);
+    _end_ctors(__EXT_DTOR_LIST__, &next_dtor);
 
     /* Release any mmap() allocations that the program did not munmap()
      * explicitly.  Must run after all destructors have finished (dtors
