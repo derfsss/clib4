@@ -146,6 +146,7 @@ static void closeTimer(struct TimeRequest *tr);
 static int32 getDebugLevel(struct ExecBase *sysbase);
 
 extern void reent_exit(struct _clib4 *__clib4);
+extern void workbench_exit(void);
 extern BOOL reent_init(struct _clib4 *__clib4, BOOL fallback);
 
 #if DEBUG == 1
@@ -900,6 +901,12 @@ BPTR libClose(struct LibraryManagerInterface *Self) {
         SHOWMSG("Calling clib4 exit functions");
         clib4_exit();
         SHOWMSG("Done. All clib4 exit functions called");
+
+        /* Close the console streams of a Workbench start. This has to come
+         * after clib4_exit(): its stdio_exit() writes out what is still
+         * buffered for stdout and stderr through these handles. */
+        SHOWMSG("Calling workbench_exit");
+        workbench_exit();
 
         /* Now safe to restore task priority and deallocate resources */
         /* Restore the task priority. */

@@ -273,9 +273,6 @@ out:
     SHOWMSG("stdlib_program_name_exit");
     stdlib_program_name_exit();
 
-    SHOWMSG("workbench_exit");
-    workbench_exit();
-
     if (sms) {
         Forbid();
         ReplyMsg(&sms->sm_Message);
