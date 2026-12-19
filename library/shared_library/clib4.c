@@ -844,6 +844,8 @@ BPTR libExpunge(struct LibraryManagerInterface *Self) {
 BPTR libClose(struct LibraryManagerInterface *Self) {
     struct Clib4Library *libBase = (struct Clib4Library *) Self->Data.LibBase;
     struct Clib4Resource *res = (APTR) IExec->OpenResource(RESOURCE_NAME);
+    struct WBStartup *wb_startup = NULL;
+    BPTR result = 0;
     if (res) {
         uint32 pid = IDOS->GetPID(0, GPID_PROCESS);
         size_t iter = 0;
@@ -1005,13 +1007,14 @@ BPTR libClose(struct LibraryManagerInterface *Self) {
             IExec->FreeVec(__clib4->uuid);
             __clib4->uuid = NULL;
         }
+        wb_startup = __clib4->__WBenchMsg;
         IExec->FreeVec(__clib4);
     }
 
     --libBase->libNode.lib_OpenCnt;
 
     if (libBase->libNode.lib_OpenCnt) {
-        return 0;
+        goto out;
     }
 
     /* Last process closed the library. The allocator is per-process now
@@ -1030,10 +1033,23 @@ BPTR libClose(struct LibraryManagerInterface *Self) {
     }
 
     if (libBase->libNode.lib_Flags & LIBF_DELEXP) {
-        return (BPTR) Self->LibExpunge();
-    } else {
-        return 0;
+        result = (BPTR) Self->LibExpunge();
     }
+
+out:
+    /*
+     * Workbench unloads a program it started as soon as it gets the
+     * startup message back, so the reply has to come after everything
+     * above, which may still Wait() (closing files sends DOS packets).
+     * The Forbid() lasts until the process ends; what the program's
+     * start-up code still does after this close must not Wait().
+     */
+    if (wb_startup != NULL) {
+        IExec->Forbid();
+        IExec->ReplyMsg(&wb_startup->sm_Message);
+    }
+
+    return result;
 }
 
 uint32 clib4Obtain(struct Clib4IFace *Self) {

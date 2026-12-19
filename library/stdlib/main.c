@@ -273,10 +273,8 @@ out:
     SHOWMSG("stdlib_program_name_exit");
     stdlib_program_name_exit();
 
-    if (sms) {
-        Forbid();
-        ReplyMsg(&sms->sm_Message);
-    }
+    /* The Workbench startup message (sms) is replied by libClose(), after
+       the rest of the program's clean-up. */
 
     SHOWMSG("Exit from _main");
 
