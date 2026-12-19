@@ -223,6 +223,13 @@ reent_init(struct _clib4 *__clib4, const BOOL fallback) {
         goto out;
     }
 
+    /* getenv(), setenv() and unsetenv() take this lock even when the
+     * environment itself could not be copied, so it must always exist. */
+    __clib4->__environment_lock = __create_recursive_mutex();
+    if (!__clib4->__environment_lock) {
+        goto out;
+    }
+
     __clib4->wide_status->_strtok_last = NULL;
     __clib4->wide_status->_mblen_state.__count = 0;
     __clib4->wide_status->_mblen_state.__value.__wch = 0;
@@ -378,6 +385,11 @@ reent_exit(struct _clib4 *__clib4) {
         if (__clib4->usergroup_lock != NULL) {
             __delete_semaphore(__clib4->usergroup_lock);
             __clib4->usergroup_lock = NULL;
+        }
+
+        if (__clib4->__environment_lock != NULL) {
+            __delete_mutex(__clib4->__environment_lock);
+            __clib4->__environment_lock = NULL;
         }
 
         /* Free wchar stuff */

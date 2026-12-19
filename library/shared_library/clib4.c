@@ -346,18 +346,15 @@ makeEnvironment(struct _clib4 *__clib4) {
         return;
     }
 
-    __clib4->__environment_lock = __create_recursive_mutex();
     LEAVE();
 }
 
+/* __environment_lock is not freed here: reent_exit() deletes it with the
+ * rest of the context. */
 static void freeEnvironment(struct _clib4 *__clib4) {
     if (__clib4->__environment_pool != NULL) {
         IExec->FreeSysObject(ASOT_MEMPOOL, __clib4->__environment_pool);
         __clib4->__environment_pool = NULL;
-    }
-    if (__clib4->__environment_lock != NULL) {
-        __delete_mutex(__clib4->__environment_lock);
-        __clib4->__environment_lock = NULL;
     }
     free(__clib4->__environment);
     __clib4->__environment = NULL;
