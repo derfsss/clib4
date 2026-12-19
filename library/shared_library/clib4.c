@@ -170,8 +170,8 @@ _start(STRPTR args, int32 arglen, struct ExecBase *sysbase) {
 }
 
 struct envHookData {
-    uint32_t env_size;
-    uint32_t allocated_size;
+    uint32_t env_size;          /* Entries in __environment, without the NULL */
+    uint32_t allocated_size;    /* Size of __environment in bytes */
     struct _clib4 *r;
 };
 
@@ -283,14 +283,18 @@ copyEnvironment(struct Hook *hook, struct envHookData *ehd, struct ScanVarsMsg *
     }
 
     if (IUtility->Strlen(message->sv_GDir) <= 4) {
-        if (ehd->env_size == ehd->allocated_size) {
-            if (!(ehd->r->__environment = realloc(ehd->r->__environment, ehd->allocated_size + ENVIRON_SIZE))) {
+        /* Keep room for this entry and the terminating NULL pointer. If the
+           table cannot grow, stop here: the old table is still valid and
+           NULL terminated. */
+        if ((ehd->env_size + 2) * sizeof(char *) > ehd->allocated_size) {
+            char **new_env = realloc(ehd->r->__environment, ehd->allocated_size + ENVIRON_SIZE);
+            if (new_env == NULL) {
                 return 1;
             }
-            IUtility->ClearMem((char *)ehd->r->__environment + ehd->allocated_size, ENVIRON_SIZE);
+            IUtility->ClearMem((char *)new_env + ehd->allocated_size, ENVIRON_SIZE);
+            ehd->r->__environment = new_env;
             ehd->allocated_size += ENVIRON_SIZE;
         }
-        char **env = (char **) hook->h_Data;
         uint32 size = IUtility->Strlen(message->sv_Name) + 1 + message->sv_VarLen + 1 + 1;
         char *buffer = (char *) IExec->AllocVecPooled(ehd->r->__environment_pool, size);
         if (buffer == NULL) {
@@ -299,9 +303,7 @@ copyEnvironment(struct Hook *hook, struct envHookData *ehd, struct ScanVarsMsg *
 
         IUtility->SNPrintf(buffer, size - 1, "%s=%s", message->sv_Name, message->sv_Var);
         SHOWMSG(buffer);
-        *env = buffer;
-        env++;
-        hook->h_Data = env;
+        ehd->r->__environment[ehd->env_size++] = buffer;
     }
     return 0;
 }
@@ -330,10 +332,9 @@ makeEnvironment(struct _clib4 *__clib4) {
     if (__clib4->__environment_pool) {
         struct Hook *hook = IExec->AllocSysObjectTags(ASOT_HOOK,
                                                ASOHOOK_Entry, copyEnvironment,
-                                               ASOHOOK_Data, __clib4->__environment,
                                                TAG_DONE);
         if (hook != NULL) {
-            struct envHookData ehd = {1, ENVIRON_SIZE,__clib4};
+            struct envHookData ehd = {0, ENVIRON_SIZE,__clib4};
             IDOS->ScanVars(hook, flags, &ehd);
             IExec->FreeSysObject(ASOT_HOOK, hook);
         }
