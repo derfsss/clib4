@@ -181,44 +181,63 @@ static char *empty_env[1] = {NULL};
  * matches the historical constructor priorities (see stdlib_constructor.h).
  * No constructor/destructor attributes are used anymore, so no other
  * library with a same or lower constructor priority can run in between
- * clib4's own initialization steps. */
-static void
+ * clib4's own initialization steps.
+ *
+ * Returns FALSE as soon as one step fails; the later steps are not run.
+ * The caller then undoes the steps that did run with clib4_exit(): every
+ * cleanup function only releases what its context fields show was set up,
+ * so it is safe on a context that was initialized only in part. */
+static BOOL
 clib4_init(void) {
     SHOWMSG("Calling stdlib_memory_init");
-    stdlib_memory_init();          /* STDLIB - memory allocator */
+    if (!stdlib_memory_init())     /* STDLIB - memory allocator */
+        return FALSE;
 
     SHOWMSG("Calling stdio_init");
-    stdio_init();                  /* STDIO */
+    if (!stdio_init())             /* STDIO */
+        return FALSE;
 
     SHOWMSG("Calling stdio_file_init");
-    stdio_file_init();             /* FILE - standard I/O streams */
+    if (!stdio_file_init())        /* FILE - standard I/O streams */
+        return FALSE;
 
     SHOWMSG("Calling math_init");
-    math_init();                   /* MATH */
+    if (!math_init())              /* MATH */
+        return FALSE;
 
     SHOWMSG("Calling socket_init");
-    socket_init();                 /* SOCKET */
+    if (!socket_init())            /* SOCKET */
+        return FALSE;
 
     SHOWMSG("Calling locale_init");
-    locale_init();                 /* CLIB */
+    if (!locale_init())            /* CLIB */
+        return FALSE;
 
     SHOWMSG("Calling usergroup_init");
-    usergroup_init();              /* CLIB */
+    if (!usergroup_init())         /* CLIB */
+        return FALSE;
 
     SHOWMSG("Calling timezone_init");
-    timezone_init();               /* CLIB */
+    if (!timezone_init())          /* CLIB */
+        return FALSE;
 
     SHOWMSG("Calling unistd_init");
-    unistd_init();                 /* CLIB */
+    if (!unistd_init())            /* CLIB */
+        return FALSE;
 
     SHOWMSG("Calling timer_init");
-    timer_init();                  /* CLIB - must run before clock_init (gettimeofday) */
+    if (!timer_init())             /* CLIB - must run before clock_init (gettimeofday) */
+        return FALSE;
 
     SHOWMSG("Calling clock_init");
-    clock_init();                  /* CLIB */
+    if (!clock_init())             /* CLIB */
+        return FALSE;
 
     SHOWMSG("Calling dirent_init");
-    dirent_init();                 /* CLIB */
+    if (!dirent_init())            /* CLIB */
+        return FALSE;
+
+    return TRUE;
 }
 
 /* clib4 cleanup functions, called in the exact reverse order of clib4_init() */
@@ -691,6 +710,7 @@ struct Clib4Library *libOpen(struct LibraryManagerInterface *Self, uint32 versio
             /* Set _clib4 pointer into process pr_UID
              * This field is copied to any spawned process created by this exe and/or its children
              */
+            uint32 old_pr_uid = me->pr_UID;
             me->pr_UID = (uint32) __clib4;
             //SetOwnerInfoTags(OI_ProcessInput, 0, OI_OwnerUID, __clib4, TAG_END);
 
@@ -712,7 +732,45 @@ struct Clib4Library *libOpen(struct LibraryManagerInterface *Self, uint32 versio
 
             /* After reent structure we can initialize clib4 subsystems */
             SHOWMSG("Calling clib4 init functions");
-            clib4_init();
+            if (!clib4_init()) {
+                /*
+                 * A subsystem could not be set up (usually for lack of
+                 * memory). The program cannot run on a context that is only
+                 * partly built, so undo what was set up, in the order
+                 * libClose() uses, and fail the OpenLibrary(). The cleanup
+                 * functions reach the context through pr_UID, so it is
+                 * restored only at the end.
+                 */
+                SHOWMSG("A clib4 init function failed; failing the library open");
+
+                clib4_exit();
+                reent_exit(__clib4);
+
+                IExec->ObtainSemaphore(&res->mapLock);
+                hashmap_delete(res->children, &c2n);
+                IExec->ReleaseSemaphore(&res->mapLock);
+                if (c2n.spawnedProcesses != NULL)
+                    hashmap_free(c2n.spawnedProcesses);
+
+                if (__clib4->__wmem_allocator != NULL) {
+                    wmem_destroy_allocator((wmem_allocator_t *) __clib4->__wmem_allocator);
+                    __clib4->__wmem_allocator = NULL;
+                }
+
+                me->pr_UID = old_pr_uid;
+                if (__clib4->uuid != NULL)
+                    IExec->FreeVec(__clib4->uuid);
+                IExec->FreeVec(__clib4);
+
+                if (IExpansion != NULL)
+                    IExec->DropInterface((struct Interface *) IExpansion);
+                if (ExpansionBase != NULL)
+                    IExec->CloseLibrary(ExpansionBase);
+
+                --libBase->libNode.lib_OpenCnt;
+
+                return NULL;
+            }
             SHOWMSG("Done. All init functions called");
 
             /* Import any file descriptors inherited from the parent process.

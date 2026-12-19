@@ -100,7 +100,7 @@ void stdlib_memory_exit(void) {
 }
 
 /* Called by clib4_init() in libOpen, before any other initialization function */
-void stdlib_memory_init(void) {
+BOOL stdlib_memory_init(void) {
     BOOL success = FALSE;
     struct _clib4 *__clib4 = __CLIB4;
     struct Clib4Resource *res;

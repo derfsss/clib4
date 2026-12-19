@@ -10,7 +10,7 @@
 #include "stdlib_constructor.h"
 #endif /* _STDLIB_CONSTRUCTOR_H */
 
-void unistd_init(void) {
+BOOL unistd_init(void) {
     ENTER();
     struct _clib4 *__clib4 = __CLIB4;
 

@@ -157,7 +157,7 @@ void timezone_exit(void) {
     LEAVE();
 }
 
-void timezone_init(void) {
+BOOL timezone_init(void) {
     ENTER();
 
     BOOL success = FALSE;

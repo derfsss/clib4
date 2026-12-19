@@ -24,7 +24,7 @@ void __dirent_unlock(struct _clib4 *__clib4) {
         ReleaseSemaphore(__clib4->dirent_lock);
 }
 
-void dirent_init(void) {
+BOOL dirent_init(void) {
     BOOL success = FALSE;
     struct _clib4 *__clib4 = __CLIB4;
 

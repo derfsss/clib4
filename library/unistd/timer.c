@@ -24,7 +24,7 @@
 
 #endif /* __NEW_TIMEVAL_DEFINITION_USED__ */
 
-void timer_init(void) {
+BOOL timer_init(void) {
     ENTER();
 
     BOOL success = FALSE;

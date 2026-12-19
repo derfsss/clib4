@@ -170,7 +170,7 @@ void stdio_exit(void) {
     LEAVE();
 }
 
-void stdio_init(void) {
+BOOL stdio_init(void) {
     const int num_standard_files = (STDERR_FILENO - STDIN_FILENO + 1);
     BOOL success = FALSE;
     struct _clib4 *__clib4 = __CLIB4;

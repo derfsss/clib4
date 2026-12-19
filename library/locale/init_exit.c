@@ -149,7 +149,7 @@ void locale_exit(void) {
     LEAVE();
 }
 
-void locale_init(void) {
+BOOL locale_init(void) {
 	BOOL success = FALSE;
 	int i;
     struct _clib4 *__clib4 = __CLIB4;

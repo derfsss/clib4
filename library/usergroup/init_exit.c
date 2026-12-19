@@ -140,7 +140,7 @@ __ensure_usergroup_library(struct _clib4 *__clib4) {
 
 /****************************************************************************/
 
-void usergroup_init(void) {
+BOOL usergroup_init(void) {
     struct _clib4 *__clib4 = __CLIB4;
 
 	ENTER();

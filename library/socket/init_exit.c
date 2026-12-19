@@ -249,7 +249,7 @@ __ensure_socket_library(struct _clib4 *__clib4) {
 
 /****************************************************************************/
 
-void socket_init(void) {
+BOOL socket_init(void) {
     struct _clib4 *__clib4 = __CLIB4;
 
     ENTER();

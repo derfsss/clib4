@@ -5,30 +5,35 @@
 #ifndef _STDLIB_CONSTRUCTOR_H
 #define _STDLIB_CONSTRUCTOR_H
 
-#define CONSTRUCTOR_SUCCEED() \
-	return
+#ifndef EXEC_TYPES_H
+#include <exec/types.h>
+#endif /* EXEC_TYPES_H */
 
-// This can cause problems on libraries because of exit. We should find a better way to do this
+/* The initialization functions report their result to clib4_init(), which
+   fails the library open when one of them returns FALSE. */
+#define CONSTRUCTOR_SUCCEED() \
+	return TRUE
+
 #define CONSTRUCTOR_FAIL() \
-	exit(RETURN_FAIL)
-    
+	return FALSE
+
 /****************************************************************************/
 
 /* Initialization functions, called in this exact order from clib4_init()
    (shared_library/clib4.c, libOpen) */
 
-void stdlib_memory_init(void);		/* STDLIB	- stdlib/malloc.c            */
-void stdio_init(void);				/* STDIO	- stdio/init_exit.c          */
-void stdio_file_init(void);		/* FILE		- stdio/file_init.c          */
-void math_init(void);				/* MATH		- math/init_exit.c           */
-void socket_init(void);			/* SOCKET	- socket/init_exit.c         */
-void locale_init(void);			/* CLIB		- locale/init_exit.c         */
-void usergroup_init(void);			/* CLIB		- usergroup/init_exit.c      */
-void timezone_init(void);			/* CLIB		- time/timezone_init_exit.c  */
-void unistd_init(void);			/* CLIB		- unistd/init_exit.c         */
-void timer_init(void);				/* CLIB		- unistd/timer.c             */
-void clock_init(void);				/* CLIB		- time/clock.c               */
-void dirent_init(void);			/* CLIB		- dirent/closedir.c          */
+BOOL stdlib_memory_init(void);		/* STDLIB	- stdlib/malloc.c            */
+BOOL stdio_init(void);				/* STDIO	- stdio/init_exit.c          */
+BOOL stdio_file_init(void);		/* FILE		- stdio/file_init.c          */
+BOOL math_init(void);				/* MATH		- math/init_exit.c           */
+BOOL socket_init(void);			/* SOCKET	- socket/init_exit.c         */
+BOOL locale_init(void);			/* CLIB		- locale/init_exit.c         */
+BOOL usergroup_init(void);			/* CLIB		- usergroup/init_exit.c      */
+BOOL timezone_init(void);			/* CLIB		- time/timezone_init_exit.c  */
+BOOL unistd_init(void);			/* CLIB		- unistd/init_exit.c         */
+BOOL timer_init(void);				/* CLIB		- unistd/timer.c             */
+BOOL clock_init(void);				/* CLIB		- time/clock.c               */
+BOOL dirent_init(void);			/* CLIB		- dirent/closedir.c          */
 
 /* Cleanup functions, called in this exact order from clib4_exit()
    (shared_library/clib4.c, libClose): the reverse of the initialization
