@@ -98,6 +98,8 @@ reent_init(struct _clib4 *__clib4, const BOOL fallback) {
         /* Initialize getrandom fd */
         .randfd[0] = -1,
         .randfd[1] = -1,
+        /* No signal allocated yet: reent_exit() frees it only if >= 0 */
+        ._interrupting_alarm_signal_num = -1,
         ._gamma_signgam = 0,
         .__infinity = 0,
         .__nan = 0,
