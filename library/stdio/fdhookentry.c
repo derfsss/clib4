@@ -428,9 +428,13 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
                     }
                 }
             } else {
-                is_aliased = FALSE;
-
-                if (fd->fd_DefaultFile != BZERO) {
+                /* Like a file handle, the directory lock and the descriptor
+                   mutex are shared with every dup() of this descriptor; only
+                   the last one of them releases both. */
+                is_aliased = __fd_is_aliased(fd);
+                if (is_aliased) {
+                    __remove_fd_alias(__clib4, fd);
+                } else if (fd->fd_DefaultFile != BZERO) {
                     UnLock(fd->fd_DefaultFile);
                     fd->fd_DefaultFile = BZERO;
                 }
