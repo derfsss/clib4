@@ -182,6 +182,7 @@ clib4_start(char *args, const int32 arglen, struct Library *sysbase) {
 
     struct Process *me;
     struct WBStartup *sms = NULL;
+    BOOL started = FALSE;
 
     r13 = &_SDA_BASE_;
     SysBase = sysbase;
@@ -213,6 +214,7 @@ clib4_start(char *args, const int32 arglen, struct Library *sysbase) {
                 if (clib4base->lib_Version > VERSION || (clib4base->lib_Version == VERSION && clib4base->lib_Revision >= REVISION)) {
                     IClib4 = iclib4;
 
+                    started = TRUE;
                     rc = iclib4->library_start(args, arglen, main, __CTOR_LIST__, __DTOR_LIST__, sms);
                 }
                 else {
@@ -236,6 +238,15 @@ clib4_start(char *args, const int32 arglen, struct Library *sysbase) {
     CloseLibraryInterface(iexec, (struct Interface *) iclib4);
     CloseLibraryInterface(iexec, (struct Interface *) IUtility);
     CloseLibraryInterface(iexec, (struct Interface *) idos);
+
+    /* clib4.library replies the Workbench startup message of a program it
+       ran. If it was never started (a library missing or too old), the
+       message is replied here, last and under Forbid(), so that Workbench
+       can unload the program. */
+    if (sms != NULL && !started) {
+        iexec->Forbid();
+        iexec->ReplyMsg(&sms->sm_Message);
+    }
 
     iexec->Release();
 
