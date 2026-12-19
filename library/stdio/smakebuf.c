@@ -66,8 +66,9 @@ __swhatbuf(struct _clib4 *__clib4, struct iob *fp, int *couldbetty) {
  * fallback buffer (_nbuf). Otherwise allocate a buffer of the
  * appropriate size, aligned to cache line boundary.
  *
- * Sets IOBF_MALLOC_BUF flag if we malloc'd the buffer (so fclose
- * knows to free it).
+ * A malloc'd buffer is recorded in iob_CustomBuffer with iob_isVBuffer
+ * FALSE, which tells fclose(), freopen() and setvbuf() to release it
+ * with free(). IOBF_MALLOC_BUF only marks that the buffer came from here.
  */
 void
 __smakebuf(struct _clib4 *__clib4, struct iob *fp) {
@@ -121,6 +122,7 @@ __smakebuf(struct _clib4 *__clib4, struct iob *fp) {
     }
 
     fp->iob_CustomBuffer = buf;
+    fp->iob_isVBuffer = FALSE;
     fp->iob_Buffer = (unsigned char *) buf;
     fp->iob_BufferSize = bufsize;
     fp->_blksize = bufsize;

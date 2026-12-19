@@ -56,7 +56,7 @@ struct _glue {
  * IMPORTANT: bits 0-12 are already used by IOBF_* flags in stdio_headers.h.
  * We start new flags at bit 13+.
  */
-#define IOBF_MALLOC_BUF     (1<<13)    /* Buffer was malloc'd by __smakebuf; free on close */
+#define IOBF_MALLOC_BUF     (1<<13)    /* Buffer was malloc'd by __smakebuf (owned via iob_CustomBuffer) */
 #define IOBF_APP            (1<<14)    /* Append mode (fopen "a") */
 #define IOBF_STR            (1<<15)    /* String stream (sprintf/sscanf) */
 #define IOBF_OPT            (1<<16)    /* fseek optimization allowed (can seek within buffer) */

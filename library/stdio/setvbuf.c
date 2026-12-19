@@ -70,7 +70,8 @@ setvbuf(FILE *stream, char *buf, int bufmode, size_t size) {
     fp->iob_BufferPosition = 0;
     fp->iob_BufferWriteBytes = 0;
 
-    /* Free any previously allocated buffer. */
+    /* Free any previously allocated buffer. iob_CustomBuffer is the only
+       owner; iob_Buffer is never freed itself. */
     if (fp->iob_CustomBuffer != NULL) {
         if (fp->iob_isVBuffer) {
             FreeVec(fp->iob_CustomBuffer);
@@ -80,13 +81,7 @@ setvbuf(FILE *stream, char *buf, int bufmode, size_t size) {
         }
         fp->iob_CustomBuffer = NULL;
     }
-
-    /* Also free IOBF_MALLOC_BUF buffer if applicable. */
-    if (FLAG_IS_SET(fp->iob_Flags, IOBF_MALLOC_BUF) && fp->iob_Buffer != NULL) {
-        FreeVec(fp->iob_Buffer);
-        fp->iob_Buffer = NULL;
-        CLEAR_FLAG(fp->iob_Flags, IOBF_MALLOC_BUF);
-    }
+    CLEAR_FLAG(fp->iob_Flags, IOBF_MALLOC_BUF);
 
     if (bufmode == IOBF_BUFFER_MODE_NONE) {
         /* Unbuffered: use the single-byte fallback. */
