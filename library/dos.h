@@ -671,6 +671,10 @@ struct _clib4 {
      * structure that holds it must go away with the program. */
     struct tm __localtime_tm;
     struct tm __gmtime_tm;
+
+    /* The default random() state table, one per program. x points into it
+     * until initstate() or setstate() selects a table of the caller's. */
+    uint32_t __random_state[32];
 };
 
 #ifndef __getClib4

@@ -43,8 +43,8 @@
 extern struct ElfIFace *__IElf;
 extern struct Library *__ElfBase;
 
-/* random table */
-static uint32_t _random_init[] = {
+/* Initial random() state, copied into each context by reent_init() */
+static const uint32_t _random_init[32] = {
         0x00000000, 0x5851f42d, 0xc0b18ccf, 0xcbb5f646,
         0xc7033129, 0x30705b04, 0x20fd5db4, 0x9a8b7f78,
         0x502959d8, 0xab894868, 0x6c0356a7, 0x88cdb7ff,
@@ -95,7 +95,6 @@ reent_init(struct _clib4 *__clib4, const BOOL fallback) {
         .n = 31,
         .i = 3,
         .j = 0,
-        .x = _random_init + 1,
         /* Initialize getrandom fd */
         .randfd[0] = -1,
         .randfd[1] = -1,
@@ -174,6 +173,12 @@ reent_init(struct _clib4 *__clib4, const BOOL fallback) {
         __clib4->__shm_tracking[_i].id = -1;
         __clib4->__shm_tracking[_i].addr = NULL;
     }
+
+    /* random() state: every program starts from its own copy of the
+     * initial table, so that srandom()/random() in one program do not
+     * change the sequence of another. */
+    memcpy(__clib4->__random_state, _random_init, sizeof(__clib4->__random_state));
+    __clib4->x = __clib4->__random_state + 1;
 
     if (!__clib4->__random_lock || !__clib4->__pipe_semaphore) {
         goto out;
