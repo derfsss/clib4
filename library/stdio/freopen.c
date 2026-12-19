@@ -47,12 +47,9 @@ freopen(const char *filename, const char *mode, FILE *stream) {
     else if (fp->iob_Descriptor >= 0)
         close(fp->iob_Descriptor);
 
-    /* Free the buffer if we allocated it. */
-    if (FLAG_IS_SET(fp->iob_Flags, IOBF_MALLOC_BUF) && fp->iob_Buffer != NULL) {
-        FreeVec(fp->iob_Buffer);
-        fp->iob_Buffer = NULL;
-        CLEAR_FLAG(fp->iob_Flags, IOBF_MALLOC_BUF);
-    }
+    /* Free the buffer if we allocated it. iob_CustomBuffer is the only
+       owner; iob_Buffer may point into it, at a user buffer or at
+       iob_SingleByte, and is never freed itself. */
     if (fp->iob_CustomBuffer != NULL) {
         if (fp->iob_isVBuffer)
             FreeVec(fp->iob_CustomBuffer);
@@ -60,6 +57,8 @@ freopen(const char *filename, const char *mode, FILE *stream) {
             free(fp->iob_CustomBuffer);
         fp->iob_CustomBuffer = NULL;
     }
+    fp->iob_Buffer = NULL;
+    CLEAR_FLAG(fp->iob_Flags, IOBF_MALLOC_BUF);
 
     /* Parse the mode string. */
     switch (mode[0]) {
