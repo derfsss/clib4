@@ -35,7 +35,7 @@ int pipe2(int fd[2], int flags) {
 #endif // USE_TEMPFILES
     ReleaseSemaphore(__clib4->__pipe_semaphore);
 
-    fd[1] = open(pipe_name, O_WRONLY | O_CREAT);
+    fd[1] = open(pipe_name, O_WRONLY | O_CREAT, S_IRUSR | S_IWUSR);
     fd[0] = open(pipe_name, O_RDONLY);
 
     if (fd[0] == -1 || fd[1] == -1) {

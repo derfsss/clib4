@@ -25,7 +25,7 @@ int pipe(int fd[2]) {
     snprintf(pipe_name, sizeof(pipe_name), "PIPE:%x%lx%lx/%d/1", __clib4->pipenum++, (unsigned long) getpid(), (unsigned long) time(NULL), PIPE_CAPACITY);
 #endif // USE_TEMPFILES
 
-    fd[1] = open(pipe_name, O_WRONLY | O_CREAT);
+    fd[1] = open(pipe_name, O_WRONLY | O_CREAT, S_IRUSR | S_IWUSR);
     fd[0] = open(pipe_name, O_RDONLY);
 
     if (fd[0] == -1 || fd[1] == -1) {
