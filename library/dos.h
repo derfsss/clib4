@@ -700,6 +700,14 @@ struct _clib4 {
      * localtime()'s tm_zone) stay valid and current. Kept last so that no
      * existing field changes offset. */
     char __tzname_buf[2][TZNAME_MAX + 1];
+
+    /* Where bsdsocket.library writes its errno once the stack sets errno
+     * through the error hook instead (__thread_safe_errno_h_errno). The
+     * stack writes this variable after every call, failed or not, from
+     * every task that shares the program's socket base, so it must not be
+     * any task's errno. Nothing reads it. Kept last so that no existing
+     * field changes offset. */
+    LONG __socket_errno_sink;
 };
 
 #ifndef __getClib4
