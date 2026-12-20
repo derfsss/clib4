@@ -602,10 +602,29 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
                     fd->fd_Position = new_position = 0;
                 } else if (new_position != current_position) {
                     int64_t position;
+                    BOOL beyond_end = FALSE;
+
+                    /* POSIX lseek() may place the position past the end of
+                       the file, which keeps its size until data is written
+                       there; the gap then reads as zeros. AmigaDOS handlers
+                       either refuse such a position (RAM:) or accept it and
+                       later leave in the gap whatever its new blocks held
+                       (SFS). So neither is asked: the position is kept here
+                       and the handle waits at the end of the file (see
+                       resume_position(), which writes the zeros). */
+                    if (new_position > current_position) {
+                        if (NOT fib_is_valid)
+                            file_size = GetFileSize(file);
+
+                        if (file_size != GETPOSITION_ERROR && new_position > file_size)
+                            beyond_end = TRUE;
+                    }
 
                     /* The handle may be waiting at the end for a position
                        past it, so move it by the absolute position. */
-                    if (new_mode == OFFSET_END && NOT fib_is_valid)
+                    if (beyond_end)
+                        position = ChangeFilePosition(file, 0, OFFSET_END);
+                    else if (new_mode == OFFSET_END && NOT fib_is_valid)
                         position = ChangeFilePosition(file, fam->fam_Offset, OFFSET_END);
                     else
                         position = ChangeFilePosition(file, new_position, OFFSET_BEGINNING);
@@ -614,25 +633,11 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
                            Seek() is really an error and not a valid
                            file position. */
                     if (position == CHANGE_FILE_ERROR) {
-                        LONG error = IoErr();
+                        fam->fam_Error = __translate_io_error_to_errno(IoErr());
+                        goto out;
+                    }
 
-                        /* AmigaDOS cannot place a file handle past the end
-                           of the file. POSIX lseek() allows it, and the file
-                           keeps its size until data is written there: keep
-                           the position here and leave the handle at the
-                           end (see resume_position()). Any other failure is
-                           an error. */
-                        file_size = GetFileSize(file);
-                        if (file_size == GETPOSITION_ERROR || new_position <= file_size) {
-                            fam->fam_Error = __translate_io_error_to_errno(error);
-                            goto out;
-                        }
-
-                        if (ChangeFilePosition(file, 0, OFFSET_END) == CHANGE_FILE_ERROR) {
-                            fam->fam_Error = __translate_io_error_to_errno(IoErr());
-                            goto out;
-                        }
-
+                    if (beyond_end) {
                         SET_FLAG(position_owner(fd)->fd_Flags, FDF_BEYOND_END);
                         position_owner(fd)->fd_BeyondEnd = new_position;
                     } else {
