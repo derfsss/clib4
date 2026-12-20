@@ -205,7 +205,7 @@ map_pipe_hangups(struct pollfd *pArray, nfds_t n_fds) {
             FLAG_IS_CLEAR(fd->fd_Flags, FDF_READ) || FLAG_IS_SET(fd->fd_Flags, FDF_WRITE))
             continue;
 
-        if (__pipe_input_state(fd) == PIPE_INPUT_EOF) {
+        if (__pipe_at_eof(fd)) {
             if (pCur->revents == 0)
                 added++;
             pCur->revents = (pCur->revents & ~POLLIN) | POLLHUP;

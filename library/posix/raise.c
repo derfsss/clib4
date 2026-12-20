@@ -36,7 +36,7 @@ __raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled) {
         *handled = FALSE;
 
     /* This has to be a well-known and supported signal. 0 is a valid signal*/
-    if (sig < 0 || sig > NSIG) {
+    if (sig < 0 || sig >= NSIG) {
         SHOWMSG("unknown signal number");
 
         __set_errno_r(__clib4, EINVAL);
@@ -60,8 +60,10 @@ __raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled) {
         if (handler != SIG_IGN) {
             /* Block delivery of this signal to prevent recursion. */
             SHOWMSG("Blocking signal if it isn't a kill signal");
+            /* Atomic: a SIGALRM handler runs on the timer process, maybe
+               on another core, while this one raises another signal */
             if (sig != SIGINT && sig != SIGTERM && sig != SIGKILL)
-                SET_FLAG(__clib4->local_signals_blocked, sigmask(sig));
+                __atomic_fetch_or(&__clib4->local_signals_blocked, sigmask(sig), __ATOMIC_SEQ_CST);
 
             /* The default behaviour is to drop into abort(), or do something very much like it. */
             if (handler == SIG_DFL) {
@@ -69,23 +71,8 @@ __raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled) {
 
                 if (sig == SIGINT || sig == SIGTERM || sig == SIGKILL) {
                     __set_errno_r(__clib4, EINTR);
-                    /* Check if we have timer tasks running for this thread. If so let's kill them */
-                    if (!IsMinListEmpty(&__clib4->tmr_real_list)) {
-                        uint32 currentThreadID = (uint32)FindTask(NULL);
-                        /* Block SIGALRM signal from raise */
-                        sigblock(SIGALRM);
-                        /* Kill itimer for current thread */
-                        struct TimerNode *node, *next;
-                        for (node = (struct TimerNode *)__clib4->tmr_real_list.mlh_Head;
-                             (next = (struct TimerNode *)node->tn_Node.mln_Succ) != NULL;
-                             node = next) {
-                            if (node->tn_ThreadID == currentThreadID) {
-                                Signal((struct Task *)node->tn_Process, SIGBREAKF_CTRL_F);
-                                Remove((struct Node *)&node->tn_Node);
-                                FreeVec(node);
-                            }
-                        }
-                    }
+                    /* End the timer of this thread, if it has one */
+                    killitimer();
 
                     char break_string[80];
 
@@ -110,10 +97,9 @@ __raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled) {
                 }
                 /* If we have a SIGALRM without associated handler send the _interrupting_alarm_signal */
                 if (sig == SIGALRM) {
-                    /* Block SIGALRM signal from raise again */
-                    sigblock(SIGALRM);
-
-                    /* Since we got a signal we interrrupt every sleep function like nanosleep.
+                    /* SIGALRM is not blocked here: that would keep every later
+                       alarm() and setitimer() from reaching the program.
+                       Since we got a signal we interrrupt every sleep function like nanosleep.
                        The fallback context has no task and no alarm signal. */
                     if (__clib4->self != NULL && __clib4->_interrupting_alarm_signal != 0)
                         Signal((struct Task *) __clib4->self, __clib4->_interrupting_alarm_signal);
@@ -152,7 +138,7 @@ __raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled) {
 
             /* Unblock signal delivery again. */
             SHOWMSG("Unblocking signal");
-            CLEAR_FLAG(__clib4->local_signals_blocked, sigmask(sig));
+            __atomic_fetch_and(&__clib4->local_signals_blocked, ~sigmask(sig), __ATOMIC_SEQ_CST);
         }
         else {
             if (sig == SIGINT || sig == SIGTERM || sig == SIGKILL) {
@@ -162,7 +148,9 @@ __raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled) {
         }
     } else {
         SHOWMSG("that signal is blocked, remeber that signal was blocked, for sigwaitinfo" );
-		SET_FLAG(__clib4->local_raised_signals_blocked, sigmask(sig));
+		__atomic_fetch_or(&__clib4->local_raised_signals_blocked, sigmask(sig), __ATOMIC_SEQ_CST);
+		/* A thread in sigtimedwait() for it takes it now */
+		__sigwait_ring(__clib4, sig);
     }
 
     result = OK;

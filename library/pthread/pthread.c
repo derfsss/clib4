@@ -153,10 +153,14 @@ static void timespec_sub(struct timespec *ts1, const struct timespec *ts2, const
 static void CondWaitCleanupHandler(void *arg) {
     CondWaitCleanup *ctx = (CondWaitCleanup *) arg;
 
-    /* Remove the waiter node from the condvar's list */
-    ObtainSemaphore(ctx->cond->semaphore);
-    Remove((struct Node *) ctx->waiter);
-    ReleaseSemaphore(ctx->cond->semaphore);
+    /* Remove the waiter node from the condvar's list, unless a signal
+       already did: then the condition may be destroyed by now. */
+    if (!ctx->waiter->signalled) {
+        ObtainSemaphore(ctx->cond->semaphore);
+        if (!ctx->waiter->signalled)
+            Remove((struct Node *) ctx->waiter);
+        ReleaseSemaphore(ctx->cond->semaphore);
+    }
 
     /* Free the signal bit */
     if (ctx->waiter->sigbit != SIGB_COND_FALLBACK)
@@ -385,6 +389,7 @@ _pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *mutex, const stru
     }
     // prepare a waiter node
     waiter.task = task;
+    waiter.signalled = FALSE;
     signal = AllocSignal(-1);
     if (signal == -1) {
         signal = SIGB_COND_FALLBACK;
@@ -440,10 +445,15 @@ _pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *mutex, const stru
 
     pthread_mutex_lock(mutex);
     mutex->incond--;
-    // remove the node from the list
-    ObtainSemaphore(cond->semaphore);
-    Remove((struct Node *) &waiter);
-    ReleaseSemaphore(cond->semaphore);
+    /* Remove the node from the list, unless a signal already did: then the
+       condition may already be destroyed (allowed after a broadcast), so it
+       is not touched again. */
+    if (!waiter.signalled) {
+        ObtainSemaphore(cond->semaphore);
+        if (!waiter.signalled)
+            Remove((struct Node *) &waiter);
+        ReleaseSemaphore(cond->semaphore);
+    }
 
     if (waiter.sigbit != SIGB_COND_FALLBACK)
         FreeSignal(waiter.sigbit);
@@ -462,7 +472,9 @@ _pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *mutex, const stru
             timerIO->Request.io_Flags |= IOF_QUICK;
         }
 
-        if (timedOut)
+        /* A signal that took this waiter off the list must not be lost to
+           a timeout that arrived at the same time. */
+        if (timedOut && !waiter.signalled)
             return ETIMEDOUT;
         else if (sigs & (SIGBREAKF_CTRL_C | (inf != NULL ? inf->cancel_signal_mask : 0))) {
             pthread_testcancel();
@@ -493,9 +505,13 @@ _pthread_cond_broadcast(pthread_cond_t *cond, BOOL onlyfirst) {
     if (SemaphoreIsInvalid(cond->semaphore))
         _pthread_cond_lazy_init(cond);
 
-    // signal the waiting threads
+    /* Wake the waiting threads, taking each one off the list. A waiter
+       stays on the list until it has the mutex again, so leaving it there
+       would send every further signal to the same, already woken waiter
+       while the others sleep on: a lost wakeup. */
     ObtainSemaphore(cond->semaphore);
-    ForeachNode(cond->waiters, waiter) {
+    while ((waiter = (CondWaiter *) RemHead((struct List *) cond->waiters)) != NULL) {
+        waiter->signalled = TRUE;
         Signal(waiter->task, 1 << waiter->sigbit);
         if (onlyfirst) break;
     }
@@ -532,6 +548,14 @@ static int *__pthread_sigmask_location(void) {
         return NULL;
 
     return &inf->sigmask;
+}
+
+/* poll()/select() (dos.h, __thread_cancel_pending_hook): does the calling
+ * thread have a cancellation pending that it would act on? */
+static int __pthread_cancel_pending(void) {
+    ThreadInfo *inf = GetCurrentThreadInfo();
+
+    return inf != NULL && inf->canceled && inf->cancelstate == PTHREAD_CANCEL_ENABLE;
 }
 
 /* _exit() on a thread other than the main one (struct _clib4's
@@ -643,6 +667,9 @@ int __pthread_init_func(void) {
     __CLIB4->__thread_take_signals_hook = __pthread_take_signals;
     /* Signal masks are per thread (dos.h). */
     __CLIB4->__thread_sigmask_hook = __pthread_sigmask_location;
+    /* poll() and select() are cancellation points (dos.h). */
+    __CLIB4->__thread_cancel_pending_hook = __pthread_cancel_pending;
+    __CLIB4->__thread_testcancel_hook = pthread_testcancel;
 
     return TRUE;
 }
@@ -668,6 +695,28 @@ exit_report_threads(void) {
                     (unsigned long) task->tc_State, (unsigned long) task->tc_SigWait,
                     (unsigned long) task->tc_SigRecvd, (unsigned long) threads[i].cancel_signal_mask);
     }
+}
+
+uint32 __pthread_unparented_pids[PTHREAD_THREADS_MAX];
+
+static struct Process *
+pid_hook_function(struct Hook *hook, APTR userdata, struct Process *process) {
+    (void) hook;
+    return (process->pr_ProcessID == (uint32) userdata) ? process : NULL;
+}
+
+/* Wait (up to max_ticks) until no process with this id is left; TRUE when
+ * it is gone. */
+BOOL __pthread_process_gone(uint32 pid, ULONG max_ticks) {
+    struct Hook h = {{NULL, NULL}, (HOOKFUNC) pid_hook_function, NULL, NULL};
+    ULONG waited = 0;
+
+    while (ProcessScan(&h, (CONST_APTR) pid, 0) != 0) {
+        if (waited++ >= max_ticks)
+            return FALSE;
+        Delay(1);
+    }
+    return TRUE;
 }
 
 void __pthread_exit_func(void) {
@@ -746,6 +795,16 @@ void __pthread_exit_func(void) {
     __CLIB4->__end_thread_at_exit = NULL;
     __CLIB4->__thread_take_signals_hook = NULL;
     __CLIB4->__thread_sigmask_hook = NULL;
+    /* A thread started by another thread is no DOS child of this process,
+     * so DOS does not hold back this exit (and the unloading of the code the
+     * thread still runs on its way out) until its process is gone. Wait for
+     * that here. */
+    for (i = PTHREAD_FIRST_THREAD_SLOT; i < PTHREAD_THREADS_MAX; i++) {
+        if (__pthread_unparented_pids[i] != 0) {
+            __pthread_process_gone(__pthread_unparented_pids[i], 10 * TICKS_PER_SECOND);
+            __pthread_unparented_pids[i] = 0;
+        }
+    }
 
 	MutexObtain(thread_sem);
 	inf = &threads[0];

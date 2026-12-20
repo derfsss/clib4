@@ -17,18 +17,31 @@
 
 extern struct TimeRequest *TimeReq;
 
+/* Returns 0, ENOMEM, or EINTR when a SIGALRM (*by_alarm set, if given), a
+ * signal from kill() that ran a handler, or a ^C ended the delay early. */
 int
-__time_delay(ULONG timercmd, struct timeval *tv) {
+__time_delay(ULONG timercmd, struct timeval *tv, BOOL *by_alarm) {
     ENTER();
-	ULONG wait_mask;
+    ULONG wait_mask, kill_wake;
     int result = 0;
     struct _clib4 *__clib4 = __CLIB4;
     struct MsgPort *messagePort;
     struct TimeRequest *timeRequest;
+    uint32 signals = 0;
 
     DECLARE_TIMEZONEBASE_R(__clib4);
 
-	SetSignal(0, SIGF_SINGLE);
+    if (by_alarm != NULL)
+        *by_alarm = FALSE;
+
+    /* kill() from another program rings kill_wake (main process only) */
+    kill_wake = __kill_wake_mask(__clib4);
+
+    /* Only a signal from now on interrupts this delay: one an earlier SIGALRM
+       left (its handler has run, the timer process signalled while this thread
+       was busy) must not end it at once. A kill() that came before is still
+       pending in __kill_pending, and taken below. */
+    SetSignal(0, SIGF_SINGLE | __clib4->_interrupting_alarm_signal | kill_wake);
     messagePort = AllocSysObjectTags(ASOT_PORT,
                                      ASOPORT_AllocSig, FALSE,
                                      ASOPORT_Signal,   SIGB_SINGLE,
@@ -42,7 +55,7 @@ __time_delay(ULONG timercmd, struct timeval *tv) {
                                      ASOIOR_ReplyPort, messagePort,
                                      TAG_END);
     if (!timeRequest) {
-        FreeSysObject(ASOT_IOREQUEST, messagePort);
+        FreeSysObject(ASOT_PORT, messagePort);
         return ENOMEM;
     }
 
@@ -54,57 +67,59 @@ __time_delay(ULONG timercmd, struct timeval *tv) {
 	SendIO((struct IORequest *) timeRequest);
 
     /* __SIGNAL_WAKE: a signal sent to this thread with pthread_kill() */
-    wait_mask = __clib4->_interrupting_alarm_signal | SIGBREAKF_CTRL_C | __SIGNAL_WAKE | ( 1L << messagePort->mp_SigBit );
+    wait_mask = __clib4->_interrupting_alarm_signal | SIGBREAKF_CTRL_C | ( 1L << messagePort->mp_SigBit ) | kill_wake | __SIGNAL_WAKE;
 
     /* Wait for signals */
     SHOWMSG("Waiting for signal");
-    BOOL interrupted = FALSE;
-    uint32 signals;
     for (;;) {
+        /* A signal from kill() with a handler ends the delay; an ignored or
+           blocked one does not */
+        if (__kill_deliver(__clib4, 0, FALSE)) {
+            SHOWMSG("A signal from kill() ran its handler");
+            result = EINTR;
+            break;
+        }
+
         signals = Wait(wait_mask);
-        /* A handler that ran ends the sleep with EINTR. A wake with no
+        /* A handler that ran ends the delay with EINTR. A wake with no
            signal pending, or one that is ignored or blocked, does not. */
-        if ((signals & __SIGNAL_WAKE) != 0 && __deliver_thread_signals(__clib4))
-            interrupted = TRUE;
-        if (interrupted || (signals & ~__SIGNAL_WAKE) != 0)
+        if ((signals & __SIGNAL_WAKE) != 0 && __deliver_thread_signals(__clib4)) {
+            __set_errno_r(__clib4, EINTR);
+            result = EINTR;
+            break;
+        }
+        if (signals & (SIGBREAKF_CTRL_C | __clib4->_interrupting_alarm_signal))
+            break;
+        /* The port signal is SIGF_SINGLE, which others use too */
+        if (CheckIO((struct IORequest *) timeRequest) != NULL)
             break;
     }
+
+    if (!CheckIO((struct IORequest *) timeRequest)) {
+        /* If request is incomplete... */
+        AbortIO((struct IORequest *) timeRequest);  /* break it */
+    }
+    WaitIO((struct IORequest *) timeRequest);
+
     /* Leave a wake raise() sent the main task for its next blocking socket
        call (__signal_wake_pending) as it was. */
     if ((signals & __SIGNAL_WAKE) != 0 && __clib4->__signal_wake_pending &&
         (struct Task *) __clib4->self == FindTask(NULL))
         SetSignal(__SIGNAL_WAKE, __SIGNAL_WAKE);
 
-    if (interrupted) {
-        if (!CheckIO((struct IORequest *) timeRequest))
-            AbortIO((struct IORequest *) timeRequest);
-        WaitIO((struct IORequest *) timeRequest);
+    if (signals & __clib4->_interrupting_alarm_signal) {
+        SHOWMSG("Received __clib4->_interrupting_alarm_signal");
+        /* Return EINTR since the request has been interrupted by alarm */
         __set_errno_r(__clib4, EINTR);
         result = EINTR;
-        /* Keep a break or an alarm that came with it for __check_abort_f()
-           and the next sleep. */
-        SetSignal(signals & (SIGBREAKF_CTRL_C | __clib4->_interrupting_alarm_signal),
-                  signals & (SIGBREAKF_CTRL_C | __clib4->_interrupting_alarm_signal));
-    }
-    else if (signals & SIGBREAKF_CTRL_C || signals & __clib4->_interrupting_alarm_signal) {
-        if (!CheckIO((struct IORequest *) timeRequest)) {
-	        /* If request is incomplete... */
-        	AbortIO((struct IORequest *) timeRequest);  /* break it */
-        }
-        WaitIO((struct IORequest *) timeRequest);
-        if (signals & __clib4->_interrupting_alarm_signal) {
-            SHOWMSG("Received __clib4->_interrupting_alarm_signal");
-            /* Return EINTR since the request has been interrupted by alarm */
-            __set_errno_r(__clib4, EINTR);
-            result = EINTR;
-            SetSignal(__clib4->_interrupting_alarm_signal, __clib4->_interrupting_alarm_signal); // reset signal
-        } else {
-            SHOWMSG("Received SIGBREAKF_CTRL_C. Reset it to set state");
-            /* Reset SIGBREAKF_CTRL_C to set state since __check_abort can
-             * break the execution
-             */
-            SetSignal(SIGBREAKF_CTRL_C, SIGBREAKF_CTRL_C);
-        }
+        if (by_alarm != NULL)
+            *by_alarm = TRUE;
+    } else if (signals & SIGBREAKF_CTRL_C) {
+        SHOWMSG("Received SIGBREAKF_CTRL_C. Reset it to set state");
+        /* Reset SIGBREAKF_CTRL_C to set state since __check_abort can
+         * break the execution
+         */
+        SetSignal(SIGBREAKF_CTRL_C, SIGBREAKF_CTRL_C);
     }
 
     SHOWVALUE(timeRequest->Time.Seconds);
@@ -115,6 +130,11 @@ __time_delay(ULONG timercmd, struct timeval *tv) {
     FreeSysObject(ASOT_IOREQUEST, timeRequest);
     FreeSysObject(ASOT_PORT, messagePort);
 
+    /* Its handler runs now that the timer request is done with */
+    if (result == EINTR && !(signals & __clib4->_interrupting_alarm_signal)) {
+        __kill_deliver(__clib4, 0, TRUE);
+        __set_errno_r(__clib4, EINTR);
+    }
     __check_thread_end_f(__clib4);
 
     RETURN(result);

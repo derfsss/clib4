@@ -39,60 +39,6 @@
 
 extern struct DOSIFace *_IDOS;
 
-static APTR
-hook_function(struct Hook *hook, APTR userdata, struct Process *process) {
-    uint32 pid = (uint32) userdata;
-    (void) (hook);
-
-    if (process->pr_ProcessID == pid) {
-        return process;
-    }
-
-    return 0;
-}
-
-// This is duplicate of killitimer() present in clib4 but is needed since it isn't exposed into interface
-static void killitimer_by_thread(uint32 threadID) {
-    struct _clib4 *__clib4 = __CLIB4;
-    struct TimerNode *node, *next;
-    
-    /* Scan the timer list for timers belonging to the specified thread */
-    for (node = (struct TimerNode *)__clib4->tmr_real_list.mlh_Head;
-         (next = (struct TimerNode *)node->tn_Node.mln_Succ) != NULL;
-         node = next) {
-        
-        if (node->tn_ThreadID == threadID) {
-            struct Hook h = {{NULL, NULL}, (HOOKFUNC) hook_function, NULL, NULL};
-            int32 pid, process;
-            
-            pid = node->tn_Process->pr_ProcessID;
-            /* Scan for process */
-            process = ProcessScan(&h, (CONST_APTR) pid, 0);
-            D(("Scan for process %ld (%ld) of thread %lu..\n", process, pid, threadID));
-            
-            while (process > 0) {
-                D(("Waiting for process %ld to close..\n", pid));
-                /* Send a SIGBREAKF_CTRL_F signal until the timer task return in Wait and can get the signal */
-                Signal((struct Task *)node->tn_Process, SIGBREAKF_CTRL_F);
-                process = ProcessScan(&h, (CONST_APTR) pid, 0);
-                Delay(10);
-            }
-            
-            SHOWMSG("Process closed.. Wait For Child\n");
-            /* Not implemented by dos.library 53.x (raises an AG_Obsolete alert);
-             * the loop above already waited for the process to go away. */
-            if (((struct Library *) IDOS->Data.LibBase)->lib_Version >= 54)
-                WaitForChildExit(pid);
-            SHOWMSG("Done\n");
-            
-            /* Remove from list and free */
-            Remove((struct Node *)&node->tn_Node);
-            FreeVec(node);
-			node = NULL;
-        }
-    }
-}
-
 /*
  * __clib4_swapcall(self, swapfn, sss, body, arg): swapfn(self, sss), the
  * exec StackSwap; then body(arg) on the stack it moved to; then swapfn(self,
@@ -260,14 +206,11 @@ ThreadBody(ThreadInfo *inf) {
         }
     }
 
-    /*  If we have timer running tasks for this thread, stop them before exit  */
-    if (!IsMinListEmpty(&__clib4->tmr_real_list)) {
-        uint32 currentThreadID = (uint32)FindTask(NULL);
+    /* End this thread's setitimer()/alarm() timer, if it has one. clib4.library
+     * does it: the timer process and its node are its own business. */
+    if (!IsMinListEmpty(&__clib4->tmr_real_list) && __clib4->__itimer_kill != NULL) {
         D(("StarterFunc: thread %s has timers, killing them\n", inf->name));
-        /* Block SIGALRM signal from raise */
-        sigblock(SIGALRM);
-        /* Kill itimer for current thread */
-        killitimer_by_thread(currentThreadID);
+        __clib4->__itimer_kill();
         D(("StarterFunc: thread %s timers killed\n", inf->name));
     }
 
@@ -293,6 +236,12 @@ StarterFunc() {
      * can call pthread_self()/pthread_join() while inf->task is still
      * NULL, causing GetThreadSlot to fail or match a stale slot. */
     inf->task = startedTask;
+
+    /* Started by another thread: no DOS child of the main process, so exit
+     * waits for this process by its id. Recorded before the reply, so the
+     * id is in place before pthread_create() returns. */
+    if (inf->parent != threads[0].task)
+        __pthread_unparented_pids[inf - threads] = startedTask->pr_ProcessID;
 
     // set task TLS register
     set_tls_register(inf);
@@ -375,7 +324,21 @@ swapped_back:
 
     D(("StarterFunc[%s]: Acquired thread_sem for exit\n", inf->name));
 
-    if (!inf->detached) {
+    /* A thread that detached itself while ending (GLib's thread cleanup
+     * detaches a GThread nobody joined) may already have a joiner waiting:
+     * exit() joins every thread it saw as joinable. That joiner must still
+     * be woken, and the slot left for it to clear, or it waits forever. */
+    BOOL has_joiner = FALSE;
+    if (inf->detached) {
+        struct Node *jn;
+        for (jn = (struct Node *)join_list.mlh_Head; jn->ln_Succ != NULL; jn = jn->ln_Succ) {
+            ThreadInfo *j = (ThreadInfo *)((char *)jn - offsetof(ThreadInfo, join_node));
+            if (j->join_thread_id == inf->thread_id)
+                has_joiner = TRUE;
+        }
+    }
+
+    if (!inf->detached || has_joiner) {
         // tell the parent thread that we are done
         D(("StarterFunc: thread %s not detached, looking for joiner\n", inf->name));
         inf->status = THREAD_STATE_DESTRUCT;
@@ -429,8 +392,8 @@ swapped_back:
         /* We DO NOT remove ourselves from threads array or free resources yet */
     }
 
-    /* Detached threads need self cleanup */
-    if (inf->detached) {
+    /* Detached threads need self cleanup, unless a joiner (above) does it */
+    if (inf->detached && !has_joiner) {
         _pthread_clear_threadinfo(inf);
     }
     /* NOTE: Joinable threads do NOT cleanup themselves!
@@ -482,6 +445,13 @@ pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(voi
     inf->status = THREAD_STATE_RUNNING; // Prevents another GetThreadSlot(NULL) from returning this slot
     inf->thread_id = threadnew;  /* Save our pthread_t ID */
     inf->errno_value = 0;
+
+    /* An earlier thread in this slot may still be leaving: its process id
+     * must not be lost before that process is gone (see exit). */
+    if (__pthread_unparented_pids[slot] != 0) {
+        __pthread_process_gone(__pthread_unparented_pids[slot], 2 * TICKS_PER_SECOND);
+        __pthread_unparented_pids[slot] = 0;
+    }
 
     D(("pthread_create: slot %d reserved (task %p)\n", slot, inf->task));
     inf->start = start;
@@ -560,7 +530,12 @@ pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(voi
             NP_UserData,             inf,
             inf->attr.stacksize == 0 ? TAG_IGNORE : NP_StackSize, inf->attr.stacksize,
             NP_Name,                 name,
-            NP_Child,                TRUE,
+            /* A DOS child of the thread that starts it: when that thread is
+             * not the main process and ends first, DOS stops it in its exit
+             * ("Parent process has tried to exit before all children have")
+             * or the child crashes in its own exit. Only the main process
+             * keeps its threads as children; exit waits for the others. */
+            NP_Child,                (thisTask == (struct Task *) threads[0].task),
             NP_Input,			     fileIn,
             NP_CloseInput,		     TRUE,
             NP_Output,			     fileOut,

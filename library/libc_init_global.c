@@ -92,6 +92,9 @@ reent_init(struct _clib4 *__clib4, const BOOL fallback) {
         .tgoto_buf = {0},
         /* Initialize pipe semaphore */
         .__pipe_semaphore = __create_semaphore(),
+        /* ITIMER_REAL timers and sigtimedwait() waiters */
+        .__itimer_semaphore = __create_semaphore(),
+        .__itimer_kill = killitimer,
         /* Initialize random signal and state */
         .__random_lock = __create_semaphore(),
         .n = 31,
@@ -184,7 +187,7 @@ reent_init(struct _clib4 *__clib4, const BOOL fallback) {
     memcpy(__clib4->__random_state, _random_init, sizeof(__clib4->__random_state));
     __clib4->x = __clib4->__random_state + 1;
 
-    if (!__clib4->__random_lock || !__clib4->__pipe_semaphore) {
+    if (!__clib4->__random_lock || !__clib4->__pipe_semaphore || !__clib4->__itimer_semaphore) {
         goto out;
     }
 
@@ -267,6 +270,17 @@ reent_init(struct _clib4 *__clib4, const BOOL fallback) {
 		__clib4->_interrupting_alarm_signal = 0;
 	}
 
+	/* Rung by kill() from another program (see kill.c). Without it kill()
+	   still works, the waits just do not end at once. Not for the fallback
+	   context: kill() never reaches it, and the bit would stay taken on
+	   whichever task opened the library first. */
+	__clib4->__kill_wake_signal = 0;
+	if (!fallback) {
+		int8 kill_wake = AllocSignal(-1);
+
+		__clib4->__kill_wake_signal = (kill_wake != -1) ? 1U << kill_wake : 0;
+	}
+
     ClearMem(__clib4->action_array, NSIG * sizeof(struct sigaction));
 
     /* Get cpu family used to choose functions at runtime */
@@ -311,6 +325,12 @@ reent_init(struct _clib4 *__clib4, const BOOL fallback) {
 
     /* Initialize timer list */
     NewList((struct List *)&__clib4->tmr_real_list);
+
+    /* Threads in sigtimedwait() */
+    NewList((struct List *)&__clib4->__sigwaiters);
+
+    /* Threads waiting in select()/poll() on a pipe() */
+    NewList((struct List *)&__clib4->__pipe_waiters);
 
     /* Set ar4random stuff */
     for (int i = 0; i <= 255; i++) {
@@ -368,6 +388,11 @@ reent_exit(struct _clib4 *__clib4) {
     		__clib4->_interrupting_alarm_signal_num = -1;
     	}
 
+    	if (__clib4->__kill_wake_signal != 0) {
+    		FreeSignal(__builtin_ctz(__clib4->__kill_wake_signal));
+    		__clib4->__kill_wake_signal = 0;
+    	}
+
     	if (__clib4->dns_cache != NULL) {
             FreeVec(__clib4->dns_cache);
             __clib4->dns_cache = NULL;
@@ -420,6 +445,8 @@ reent_exit(struct _clib4 *__clib4) {
         /* Remove pipe semaphore */
         SHOWMSG("Delete __pipe_semaphore semaphore");
         __delete_semaphore(__clib4->__pipe_semaphore);
+        /* Remove timer semaphore */
+        __delete_semaphore(__clib4->__itimer_semaphore);
         /* Free dl stuff */
         const struct ElfIFace *IElf = __IElf;
 

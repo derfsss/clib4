@@ -23,11 +23,30 @@
 #include <exec/lists.h>
 #include <exec/semaphores.h>
 
-/* Node structure for timer list */
+/* Node structure for timer list. One per thread that armed an ITIMER_REAL
+ * timer (setitimer(), alarm()); the list is __clib4->tmr_real_list, guarded
+ * by __clib4->__itimer_semaphore. The node, its reply port and the timer
+ * process belong to the owner thread, which created them and is the only one
+ * that sends commands and removes the node; the timer process stays alive,
+ * disarmed, until the owner removes the node (see itimer_tasks.c). */
 struct TimerNode {
     struct MinNode tn_Node;
     struct Process *tn_Process;    /* The timer process */
     uint32 tn_ThreadID;            /* The thread ID that created this timer */
+    /* Only clib4.library itself uses what follows: libpthread.a of older
+       releases knows the three fields above, and stops a timer process
+       with SIGBREAKF_CTRL_F, which this one still honours. */
+    struct MsgPort *tn_Port;       /* The timer process's command port, NULL once it has gone */
+    struct MsgPort *tn_ReplyPort;  /* The owner's port for the replies */
+    struct Task *tn_Owner;         /* The owner thread, woken when SIGALRM is raised */
+    struct itimerval tn_Value;     /* it_interval as armed; it_value unused */
+    struct timeval tn_Expire;      /* Uptime of the next expiry, 0 0 while disarmed */
+    BOOL tn_Changed;               /* tn_New was set by a handler on the timer process */
+    struct itimerval tn_New;
+    uint32 tn_ProcessID;           /* Of tn_Process, to wait for its end */
+    void *tn_Startup;              /* The owner's start message, while it starts */
+    void *tn_ExitJmp;              /* A jmp_buf of the timer process while a handler runs there:
+                                      exit() in the handler goes back to it (itimer_tasks.c) */
 };
 
 /* Category name handling variables.  */
@@ -678,6 +697,17 @@ struct _clib4 {
     struct tm __localtime_tm;
     struct tm __gmtime_tm;
 
+    /* poll() and select() are cancellation points, as POSIX wants. libpthread
+     * sets these at its start: __thread_cancel_pending_hook() tells whether
+     * the calling thread has a cancellation pending (and enabled), and
+     * __thread_testcancel_hook() acts on it, like pthread_testcancel(). The
+     * waiting loops in __select() check the first on every pass, leave with
+     * EINTR, and call the second once their buffers are freed. exit() cancels
+     * every thread before it joins them, so a thread parked in poll(-1)
+     * (GLib's worker thread, for one) no longer keeps the process from
+     * ending. Without libpthread both stay NULL. */
+    int (*__thread_cancel_pending_hook)(void);
+    void (*__thread_testcancel_hook)(void);
     /* The default random() state table, one per program. x points into it
      * until initstate() or setstate() selects a table of the caller's. */
     uint32_t __random_state[32];
@@ -698,6 +728,31 @@ struct _clib4 {
      * gives the calling thread's own errno, or NULL for the main process and
      * any task that is no pthread; those use _errno above. */
     int *(*__thread_errno_hook)(void);
+    /* Signals another process sent with kill() (1 << signal, as sigmask()), other than
+     * the ones that map to Ctrl-C. The main process raises them at its next
+     * __check_abort_f(): any select()/poll() pass, I/O loop and the like. */
+    volatile uint32 __kill_pending;
+    /* Threads waiting in select()/poll() for input on a pipe() of this
+     * process (struct pipe_waiter, guarded by __pipe_semaphore). A write to
+     * such a pipe, or closing its write end, signals the ones that wait on
+     * it (__pipe_ring()), so they need not poll for it tick by tick. */
+    struct MinList __pipe_waiters;
+
+    /* Guards tmr_real_list, the timer state in its nodes, and __sigwaiters */
+    void *__itimer_semaphore;
+    /* Threads in sigtimedwait()/sigwait()/sigwaitinfo() (struct __sigwaiter on
+     * their stacks). raise() of a signal they wait for, which is blocked so
+     * that it stays pending, signals them. */
+    struct MinList __sigwaiters;
+    /* clib4.library's own way to remove the calling thread's ITIMER_REAL
+     * timer: libpthread.a calls it when a thread ends. */
+    void (*__itimer_kill)(void);
+    /* Signal bit of the main process that kill() from another program sets
+     * after it marked __kill_pending: pause(), sigsuspend(), the sleeps,
+     * sigtimedwait() and select()/poll() of the main process wait for it as
+     * well, so that the signal ends them at once (0: none could be
+     * allocated, the signal waits for __check_abort_f()). */
+    uint32_t __kill_wake_signal;
 
     /* The time zone names __tzname[0] and __tzname[1] point to. The buffers
      * keep their address for the life of the program and tzset() only

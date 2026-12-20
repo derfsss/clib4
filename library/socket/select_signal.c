@@ -420,168 +420,6 @@ remap_descriptor_sets(
 #endif
 }
 
-static void
-get_num_descriptors_used(struct _clib4 *__clib4, int num_fds, int *num_socket_used_ptr, int *num_file_used_ptr) {
-    int num_socket_used = 0;
-    int num_file_used = 0;
-    int which_file_fd;
-    struct fd *fd;
-
-    assert(num_socket_used_ptr != NULL);
-    assert(num_file_used_ptr != NULL);
-
-    for (which_file_fd = 0; which_file_fd < num_fds; which_file_fd++) {
-        fd = get_file_descriptor(__clib4, which_file_fd);
-        if (fd != NULL) {
-            if (FLAG_IS_SET(fd->fd_Flags, FDF_IS_SOCKET)) {
-                int which_socket_fd = fd->fd_Socket;
-
-                if (num_socket_used < which_socket_fd + 1)
-                    num_socket_used = which_socket_fd + 1;
-            } else {
-                if (num_file_used < which_file_fd + 1)
-                    num_file_used = which_file_fd + 1;
-            }
-        }
-    }
-
-    (*num_socket_used_ptr) = num_socket_used;
-    (*num_file_used_ptr) = num_file_used;
-}
-
-/* How many more bytes the pipe this pipe() write end belongs to can take;
- * -1 if that cannot be found out. A PIPE: handle tells how much the pipe
- * holds only on its read end, so this needs a read end of the same pipe
- * (the same PIPE: name) open in this process. Without one (the reader is
- * another process, say) the caller keeps its old answer. */
-static int64
-pipe_output_room(struct _clib4 *__clib4, struct fd *fd) {
-#ifdef USE_TEMPFILES
-    /* Pipes are files in T: here, which hold no limit */
-    (void) __clib4;
-    (void) fd;
-    return -1;
-#else
-    struct ExamineData *wfib;
-    int64 room = -1;
-    BPTR file;
-    int i;
-
-    file = __resolve_fd_file(fd);
-    if (file == BZERO)
-        return -1;
-
-    wfib = ExamineObjectTags(EX_FileHandleInput, file, TAG_DONE);
-    if (wfib == NULL)
-        return -1;
-
-    __stdio_lock(__clib4);
-
-    for (i = 0; i < __clib4->__num_fd; i++) {
-        struct fd *other = __clib4->__fd[i];
-        struct ExamineData *rfib;
-        BPTR other_file;
-
-        if (other == NULL || FLAG_IS_CLEAR(other->fd_Flags, FDF_IN_USE))
-            continue;
-        if (FLAG_IS_CLEAR(other->fd_Flags, FDF_PIPE) || FLAG_IS_CLEAR(other->fd_Flags, FDF_READ) || FLAG_IS_SET(other->fd_Flags, FDF_WRITE))
-            continue;
-
-        other_file = __resolve_fd_file(other);
-        if (other_file == BZERO)
-            continue;
-
-        rfib = ExamineObjectTags(EX_FileHandleInput, other_file, TAG_DONE);
-        if (rfib == NULL)
-            continue;
-
-        if (strcmp(rfib->Name, wfib->Name) == 0)
-            room = (rfib->FileSize < PIPE_CAPACITY) ? PIPE_CAPACITY - rfib->FileSize : 0;
-
-        FreeDosObject(DOS_EXAMINEDATA, rfib);
-
-        if (room >= 0)
-            break;
-    }
-
-    __stdio_unlock(__clib4);
-
-    FreeDosObject(DOS_EXAMINEDATA, wfib);
-
-    return room;
-#endif
-}
-
-/* Whether a read() of this pipe read end would return at once: the pipe
- * holds data, or every writer has closed it (end-of-file). The PIPE:
- * handler reports the bytes held (as the read end's file size), but an
- * empty pipe at end-of-file looks the same as one whose writer is still
- * there, in every answer it gives except a read. So an empty pipe is read
- * once, without waiting: ERROR_BROKEN_PIPE is end-of-file, ERROR_WOULD_BLOCK
- * not ready, and a byte that arrived in the meantime is kept in the
- * descriptor; read() returns it first. A read in another thread owns the
- * descriptor meanwhile; it is then left alone, as not ready.
- *
- * Returns PIPE_INPUT_DATA, PIPE_INPUT_EOF (empty, every writer gone) or
- * PIPE_INPUT_NONE. While the pipe holds data, whether its writers are
- * still there cannot be told without reading that data, so it is
- * PIPE_INPUT_DATA until drained. */
-int
-__pipe_input_state(struct fd *fd) {
-    struct fd *owner = (fd->fd_Original != NULL) ? fd->fd_Original : fd;
-    struct ExamineData *fib;
-    int state = PIPE_INPUT_NONE;
-    int32 mode = 0;
-    BPTR file;
-    LONG n;
-    UBYTE c;
-
-    if (owner->fd_HasHeldByte)
-        return PIPE_INPUT_DATA;
-
-    file = __resolve_fd_file(owner);
-    if (file == BZERO)
-        return PIPE_INPUT_NONE;
-
-    fib = ExamineObjectTags(EX_FileHandleInput, file, TAG_DONE);
-    if (fib != NULL) {
-        if (fib->FileSize > 0)
-            state = PIPE_INPUT_DATA;
-        FreeDosObject(DOS_EXAMINEDATA, fib);
-        if (state != PIPE_INPUT_NONE)
-            return state;
-    }
-
-    if (owner->fd_Lock != NULL && NOT MutexAttempt(owner->fd_Lock))
-        return PIPE_INPUT_NONE;
-
-    if (FLAG_IS_CLEAR(owner->fd_Flags, FDF_NON_BLOCKING))
-        mode = SetBlockingMode(file, SBM_NON_BLOCKING);
-
-    SetIoErr(0);
-    n = Read(file, &c, 1);
-    if (n == 1) {
-        owner->fd_HeldByte = c;
-        owner->fd_HasHeldByte = TRUE;
-        state = PIPE_INPUT_DATA;
-    } else if (n == 0 || IoErr() == ERROR_BROKEN_PIPE) {
-        state = PIPE_INPUT_EOF;
-    }
-
-    if (mode != 0 && mode != -1)
-        SetBlockingMode(file, SBM_BLOCKING);
-
-    if (owner->fd_Lock != NULL)
-        MutexRelease(owner->fd_Lock);
-
-    return state;
-}
-
-static BOOL
-pipe_input_ready(struct fd *fd) {
-    return (BOOL) (__pipe_input_state(fd) != PIPE_INPUT_NONE);
-}
-
 /* Check select()'s arguments as POSIX requires: EINVAL for an nfds below 0
    or above FD_SETSIZE and for a timeout that is negative or has more than
    999999 microseconds, EBADF for a descriptor in any of the sets that is
@@ -614,8 +452,474 @@ check_select_arguments(struct _clib4 *__clib4, int num_fds, fd_set *read_fds, fd
     return 0;
 }
 
+static void
+get_num_descriptors_used(struct _clib4 *__clib4, int num_fds, int *num_socket_used_ptr, int *num_file_used_ptr) {
+    int num_socket_used = 0;
+    int num_file_used = 0;
+    int which_file_fd;
+    struct fd *fd;
+
+    assert(num_socket_used_ptr != NULL);
+    assert(num_file_used_ptr != NULL);
+
+    for (which_file_fd = 0; which_file_fd < num_fds; which_file_fd++) {
+        fd = get_file_descriptor(__clib4, which_file_fd);
+        if (fd != NULL) {
+            if (FLAG_IS_SET(fd->fd_Flags, FDF_IS_SOCKET)) {
+                int which_socket_fd = fd->fd_Socket;
+
+                if (num_socket_used < which_socket_fd + 1)
+                    num_socket_used = which_socket_fd + 1;
+            } else {
+                if (num_file_used < which_file_fd + 1)
+                    num_file_used = which_file_fd + 1;
+            }
+        }
+    }
+
+    (*num_socket_used_ptr) = num_socket_used;
+    (*num_file_used_ptr) = num_file_used;
+}
+
+/* What select()/poll() can find out about a pipe end */
+enum pipe_input {
+    PIPE_INPUT_UNKNOWN,     /* not a pipe made by pipe()/pipe2(), or no answer */
+    PIPE_INPUT_NONE,        /* empty, and a writer is still there */
+    PIPE_INPUT_READY,       /* data is waiting */
+    PIPE_INPUT_NO_WRITER    /* empty, and no writer was found: end-of-file? */
+};
+
+/* How many bytes wait in a file handle (past the read position, where it is
+ * known); -1 if that cannot be found out. *is_file (if given) tells whether
+ * this is a plain file of a file system. */
+static int64
+bytes_waiting(struct fd *fd, BOOL *is_file) {
+    struct ExamineData *fib;
+    BPTR file;
+    int64 size;
+
+    file = __resolve_fd_file(fd);
+    if (file == BZERO)
+        return -1;
+
+    fib = ExamineObjectTags(EX_FileHandleInput, file, TAG_DONE);
+    if (fib == NULL)
+        return -1;
+
+    size = fib->FileSize;
+    if (FLAG_IS_SET(fd->fd_Flags, FDF_CACHE_POSITION))
+        size = (size > fd->fd_Position) ? size - fd->fd_Position : 0;
+    if (is_file != NULL)
+        (*is_file) = EXD_IS_FILE(fib) && FLAG_IS_SET(fd->fd_Flags, FDF_CACHE_POSITION);
+    FreeDosObject(DOS_EXAMINEDATA, fib);
+
+    return size;
+}
+
+/* Reads one byte from an empty pipe read end without waiting, to tell an
+ * empty pipe whose writer is still there (ERROR_WOULD_BLOCK) from one at
+ * end-of-file (0, or ERROR_BROKEN_PIPE): the PIPE: handler answers
+ * WaitForData(), WaitForChar() and ExamineObject() the same way for both. A
+ * byte that arrived meanwhile is kept in the descriptor, and read() returns
+ * it first. Returns PIPE_INPUT_READY, PIPE_INPUT_NO_WRITER, PIPE_INPUT_NONE,
+ * or PIPE_INPUT_UNKNOWN when a read in another thread holds the descriptor. */
+static enum pipe_input
+pipe_probe_read(struct fd *reader) {
+    enum pipe_input state = PIPE_INPUT_NONE;
+    int32 mode = 0;
+    BPTR file;
+    LONG n;
+    UBYTE c;
+
+    file = __resolve_fd_file(reader);
+    if (file == BZERO)
+        return PIPE_INPUT_UNKNOWN;
+
+    if (reader->fd_Lock != NULL && NOT MutexAttempt(reader->fd_Lock))
+        return PIPE_INPUT_UNKNOWN;
+
+    if (FLAG_IS_CLEAR(reader->fd_Flags, FDF_NON_BLOCKING))
+        mode = SetBlockingMode(file, SBM_NON_BLOCKING);
+
+    SetIoErr(0);
+    n = Read(file, &c, 1);
+    if (n == 1) {
+        reader->fd_HeldByte = c;
+        reader->fd_HasHeldByte = TRUE;
+        state = PIPE_INPUT_READY;
+    } else if (n == 0 || IoErr() == ERROR_BROKEN_PIPE) {
+        state = PIPE_INPUT_NO_WRITER;
+    }
+
+    if (mode != 0 && mode != -1)
+        SetBlockingMode(file, SBM_BLOCKING);
+
+    if (reader->fd_Lock != NULL)
+        MutexRelease(reader->fd_Lock);
+
+    return state;
+}
+
+/* Is data waiting in this pipe end, and if not, is any writer left?
+ *
+ * DOS cannot tell an empty PIPE: from one at end-of-file without a Read(), so
+ * the writers are looked up: any other end of the same pipe open in this
+ * process, and the children that were given the write end. That is a guess:
+ * a writer can hold the handle in ways not seen here (a grandchild, a handle
+ * passed on by hand). A wrong guess makes the pipe look readable while a
+ * read() then reports EAGAIN (the PIPE: answers ERROR_WOULD_BLOCK, not
+ * ERROR_BROKEN_PIPE), so the caller polls again: a busy wait, never wrong
+ * data. look_for_writers = FALSE skips that search (the answer is then
+ * PIPE_INPUT_NONE for an empty pipe).
+ *
+ * PIPE_INPUT_UNKNOWN for a pipe not made by pipe()/pipe2() (popen(), one
+ * inherited from a parent): the caller keeps its old test. */
+static enum pipe_input
+pipe_input_state(struct _clib4 *__clib4, struct fd *fd, BOOL look_for_writers) {
+#ifdef USE_TEMPFILES
+    /* Pipes are files in T: here, which these tests do not fit */
+    (void) __clib4;
+    (void) fd;
+    (void) look_for_writers;
+    return PIPE_INPUT_UNKNOWN;
+#else
+    struct fd *reader = (fd->fd_Original != NULL) ? fd->fd_Original : fd;
+    uint32 pids[PIPE_WRITER_SLOTS];
+    BOOL writer_alive = FALSE;
+    int64 size;
+    int i, k;
+
+    /* A byte an earlier probe took is waiting in the descriptor */
+    if (reader->fd_HasHeldByte)
+        return PIPE_INPUT_READY;
+
+    size = bytes_waiting(fd, NULL);
+    if (size < 0)
+        return PIPE_INPUT_UNKNOWN;
+    if (size > 0)
+        return PIPE_INPUT_READY;
+
+    /* A PIPE: that answers WaitForData() knows whether a writer is still
+     * open: with nothing waiting, "a Read() would not wait" is end-of-file.
+     * One that does not answer (ERROR_ACTION_NOT_KNOWN, 0) leaves it to the
+     * guess below. */
+    {
+        BPTR file = __resolve_fd_file(fd);
+
+        if (file != BZERO && (WaitForData(file, WFDF_READ, 0) & WFDF_READ) != 0)
+            return PIPE_INPUT_NO_WRITER;
+    }
+
+    /* Not every PIPE: handler answers that; a read does. Only when the
+     * probe cannot be made (another thread is reading) is the writer search
+     * below left to guess. */
+    {
+        enum pipe_input probed = pipe_probe_read(reader);
+
+        if (probed != PIPE_INPUT_UNKNOWN)
+            return probed;
+    }
+
+    /* The search for writers needs a pipe made by pipe()/pipe2() */
+    if (reader->fd_PipeId == 0)
+        return PIPE_INPUT_UNKNOWN;
+
+    if (!look_for_writers)
+        return PIPE_INPUT_NONE;
+
+    __stdio_lock(__clib4);
+
+    /* Is a write end of this pipe still open in this process? */
+    for (i = 0; i < __clib4->__num_fd && !writer_alive; i++) {
+        struct fd *other = __clib4->__fd[i];
+
+        if (other == NULL || FLAG_IS_CLEAR(other->fd_Flags, FDF_IN_USE))
+            continue;
+        if (other->fd_Original != NULL)
+            other = other->fd_Original;
+        if (other != reader && other->fd_PipeId == reader->fd_PipeId && FLAG_IS_SET(other->fd_Flags, FDF_WRITE))
+            writer_alive = TRUE;
+    }
+
+    for (k = 0; k < PIPE_WRITER_SLOTS; k++)
+        pids[k] = reader->fd_PipeWriterPids[k];
+
+    __stdio_unlock(__clib4);
+
+    /* Or a child that was given the write end and still runs? */
+    for (k = 0; k < PIPE_WRITER_SLOTS && !writer_alive; k++) {
+        if (pids[k] != 0) {
+            struct Hook h = {{NULL, NULL}, (HOOKFUNC) processscan_hook_function, NULL, NULL};
+
+            if (ProcessScan(&h, (CONST_APTR) pids[k], 0) != 0) {
+                writer_alive = TRUE;
+            } else {
+                /* Gone: no need to look again (unless the slot was reused meanwhile) */
+                __stdio_lock(__clib4);
+                if (reader->fd_PipeWriterPids[k] == pids[k])
+                    reader->fd_PipeWriterPids[k] = 0;
+                __stdio_unlock(__clib4);
+            }
+        }
+    }
+
+    return writer_alive ? PIPE_INPUT_NONE : PIPE_INPUT_NO_WRITER;
+#endif
+}
+
+/* poll() reports POLLHUP for a pipe read end at end-of-file. Only the
+ * handler's own answer counts here, not the search for writers, which
+ * can miss one: a hang-up must not be reported for a pipe still open. */
+BOOL
+__pipe_at_eof(struct fd *fd) {
+    return (BOOL) (pipe_input_state(__CLIB4, fd, FALSE) == PIPE_INPUT_NO_WRITER);
+}
+
+/* How many bytes still fit in the pipe this write end of a pipe() belongs
+ * to; -1 if that cannot be found out. Only the read end of a PIPE: handle
+ * tells how much it holds, so this needs a read end of the same pipe open in
+ * this process. Without one (the reader is a child, say) the caller keeps
+ * its old answer. */
+static int64
+pipe_output_room(struct _clib4 *__clib4, struct fd *fd) {
+#ifdef USE_TEMPFILES
+    (void) __clib4;
+    (void) fd;
+    return -1;
+#else
+    struct fd *writer = (fd->fd_Original != NULL) ? fd->fd_Original : fd;
+    int64 room = -1;
+    int i;
+
+    if (writer->fd_PipeId == 0)
+        return -1;
+
+    __stdio_lock(__clib4);
+
+    for (i = 0; i < __clib4->__num_fd; i++) {
+        struct fd *other = __clib4->__fd[i];
+
+        if (other == NULL || FLAG_IS_CLEAR(other->fd_Flags, FDF_IN_USE))
+            continue;
+        if (other->fd_Original != NULL)
+            other = other->fd_Original;
+        if (other != writer && other->fd_PipeId == writer->fd_PipeId &&
+            FLAG_IS_SET(other->fd_Flags, FDF_READ) && FLAG_IS_CLEAR(other->fd_Flags, FDF_WRITE)) {
+            int64 waiting = bytes_waiting(other, NULL);
+
+            if (waiting >= 0)
+                room = (waiting < PIPE_CAPACITY) ? PIPE_CAPACITY - waiting : 0;
+            break;
+        }
+    }
+
+    __stdio_unlock(__clib4);
+
+    return room;
+#endif
+}
+
+/* Pipe doorbell. Waiting for input on a pipe used to mean checking it once
+ * a tick (Delay(1), 20 ms): GLib's main loop, woken through a pipe by its
+ * other threads, lost up to a tick on every wakeup. A select()/poll() that
+ * waits on pipe() read ends of this process now registers those pipes with
+ * a signal of its own, and waits for that signal or the tick, whichever
+ * comes first; a write to one of them, or the close of its write end, rings
+ * it (__pipe_ring()). The tick stays as the fallback for everything else
+ * (another program writing to the pipe, files, timeouts). */
+
+extern struct TimeRequest *TimeReq;
+
+#define PIPE_WAITER_IDS 8
+
+struct pipe_waiter {
+    struct MinNode node;
+    struct Task *task;
+    ULONG mask;
+    int count;                      /* -1: any pipe of this process */
+    uint32 ids[PIPE_WAITER_IDS];
+};
+
+struct select_waiter {
+    struct pipe_waiter pw;
+    BYTE signal;                    /* -1: not registered, Delay(1) */
+    BOOL tried;                     /* registration attempted */
+    struct MsgPort *port;
+    struct TimeRequest *tr;
+};
+
+void
+__pipe_ring(struct _clib4 *__clib4, uint32 pipe_id) {
+    struct pipe_waiter *pw;
+
+    if (pipe_id == 0)
+        return;
+
+    /* Whatever was written is in the pipe before a waiter is looked for;
+     * a waiter registers before it looks at its pipes. */
+    __sync_synchronize();
+    if (IsMinListEmpty(&__clib4->__pipe_waiters))
+        return;
+
+    ObtainSemaphore(__clib4->__pipe_semaphore);
+    for (pw = (struct pipe_waiter *) __clib4->__pipe_waiters.mlh_Head;
+         pw->node.mln_Succ != NULL;
+         pw = (struct pipe_waiter *) pw->node.mln_Succ) {
+        BOOL hit = (pw->count < 0);
+        int j;
+
+        for (j = 0; !hit && j < pw->count; j++)
+            hit = (pw->ids[j] == pipe_id);
+        if (hit)
+            Signal(pw->task, pw->mask);
+    }
+    ReleaseSemaphore(__clib4->__pipe_semaphore);
+}
+
+static void
+select_waiter_start(struct _clib4 *__clib4, struct select_waiter *sw, fd_set *file_read_fds, int total_file_fd) {
+    int i;
+
+    if (sw->signal != -1 || file_read_fds == NULL)
+        return;
+
+    sw->pw.count = 0;
+    for (i = 0; i < total_file_fd; i++) {
+        struct fd *fd;
+
+        if (!FD_ISSET(i, file_read_fds))
+            continue;
+        fd = get_file_descriptor(__clib4, i);
+        if (fd == NULL)
+            continue;
+        if (fd->fd_Original != NULL)
+            fd = fd->fd_Original;
+        if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_PIPE) || FLAG_IS_CLEAR(fd->fd_Flags, FDF_READ) || fd->fd_PipeId == 0)
+            continue;
+        if (sw->pw.count < 0)
+            break;
+        if (sw->pw.count == PIPE_WAITER_IDS)
+            sw->pw.count = -1;
+        else
+            sw->pw.ids[sw->pw.count++] = fd->fd_PipeId;
+    }
+    if (sw->pw.count == 0)
+        return;
+
+    sw->port = AllocSysObjectTags(ASOT_PORT, TAG_DONE);
+    if (sw->port != NULL)
+        sw->tr = AllocSysObjectTags(ASOT_IOREQUEST,
+                                    ASOIOR_Duplicate, TimeReq,
+                                    ASOIOR_Size, sizeof(struct TimeRequest),
+                                    ASOIOR_ReplyPort, sw->port,
+                                    TAG_END);
+    if (sw->tr != NULL)
+        sw->signal = AllocSignal(-1);
+    if (sw->signal == -1) {
+        if (sw->tr != NULL)
+            FreeSysObject(ASOT_IOREQUEST, sw->tr);
+        if (sw->port != NULL)
+            FreeSysObject(ASOT_PORT, sw->port);
+        sw->tr = NULL;
+        sw->port = NULL;
+        return;
+    }
+
+    sw->pw.task = FindTask(NULL);
+    sw->pw.mask = 1UL << sw->signal;
+    SetSignal(0, sw->pw.mask);
+
+    ObtainSemaphore(__clib4->__pipe_semaphore);
+    AddTail((struct List *) &__clib4->__pipe_waiters, (struct Node *) &sw->pw.node);
+    ReleaseSemaphore(__clib4->__pipe_semaphore);
+}
+
+/* One tick, or less when one of our pipes rings. The waiter registers only
+ * when a select()/poll() is about to wait for the first time, and then
+ * returns at once for one more look at the pipes, so no write is missed;
+ * calls that never wait (a zero timeout, data at once) cost nothing. */
+static void
+select_waiter_wait(struct _clib4 *__clib4, struct select_waiter *sw, fd_set *file_read_fds, int total_file_fd) {
+    ULONG timer_mask;
+
+    if (!sw->tried) {
+        sw->tried = TRUE;
+        select_waiter_start(__clib4, sw, file_read_fds, total_file_fd);
+        if (sw->signal != -1)
+            return;
+    }
+
+    if (sw->signal == -1) {
+        Delay(1);
+        return;
+    }
+
+    timer_mask = 1UL << sw->port->mp_SigBit;
+    sw->tr->Request.io_Command = TR_ADDREQUEST;
+    sw->tr->Time.Seconds = 0;
+    sw->tr->Time.Microseconds = 1000000 / TICKS_PER_SECOND;
+    SendIO((struct IORequest *) sw->tr);
+
+    /* kill() from another program rings __kill_wake_signal: no need to wait
+       for the tick to see the signal */
+    Wait(sw->pw.mask | timer_mask | __kill_wake_mask(__clib4));
+
+    if (!CheckIO((struct IORequest *) sw->tr))
+        AbortIO((struct IORequest *) sw->tr);
+    WaitIO((struct IORequest *) sw->tr);
+    SetSignal(0, timer_mask);
+}
+
+static void
+select_waiter_end(struct _clib4 *__clib4, struct select_waiter *sw) {
+    if (sw->signal == -1)
+        return;
+
+    ObtainSemaphore(__clib4->__pipe_semaphore);
+    Remove((struct Node *) &sw->pw.node);
+    ReleaseSemaphore(__clib4->__pipe_semaphore);
+
+    /* A ring after the last Wait() leaves the bit set: clear it */
+    SetSignal(0, sw->pw.mask);
+    FreeSignal(sw->signal);
+    FreeSysObject(ASOT_IOREQUEST, sw->tr);
+    FreeSysObject(ASOT_PORT, sw->port);
+    sw->tr = NULL;
+    sw->port = NULL;
+    sw->signal = -1;
+}
+
+/* __check_abort_f() may leave __select() without returning: _exit() for a
+ * break or an exit requested by another thread, or a signal handler that
+ * longjmp()s, also one for a signal kill() left pending. The waiter lives on this stack, so it leaves the list first
+ * whenever such a check can act, and comes back if the check returns.
+ * TRUE when a signal from kill() ran its handler: select()/poll() then end
+ * with EINTR, as for a caught signal. */
+static BOOL
+select_check_abort(struct _clib4 *__clib4, struct select_waiter *sw, fd_set *file_read_fds, int total_file_fd) {
+    BOOL handled = FALSE;
+
+    if (sw->signal != -1 &&
+        (__clib4->__exit_requested || __clib4->__kill_pending != 0 ||
+         (__clib4->__check_abort_enabled && (SetSignal(0, 0) & __clib4->__break_signal_mask) != 0))) {
+        select_waiter_end(__clib4, sw);
+        handled = __kill_deliver(__clib4, 0, TRUE);
+        __check_abort_f(__clib4);
+        select_waiter_start(__clib4, sw, file_read_fds, total_file_fd);
+        return handled;
+    }
+    /* Registered: a kill() that came after the look above is seen on the
+       next pass (its wake signal ends the wait at once) */
+    if (sw->signal == -1)
+        handled = __kill_deliver(__clib4, 0, TRUE);
+    __check_abort_f(__clib4);
+    return handled;
+}
+
 int
 __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, struct timeval *timeout, ULONG *signal_mask_ptr) {
+    BOOL cancel_pending = FALSE;
+    uint32_t signals_caught = __CLIB4->__signals_caught;
     fd_set *backup_socket_read_fds = NULL;
     fd_set *backup_socket_write_fds = NULL;
     fd_set *backup_socket_except_fds = NULL;
@@ -641,8 +945,9 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
     int num_file_used;
     int i;
 
+    struct select_waiter sw = {.signal = -1};
+
     struct _clib4 *__clib4 = __CLIB4;
-    uint32_t signals_caught = __clib4->__signals_caught;
 
 #ifdef SHOW_DEBUG
     ENTER();
@@ -859,9 +1164,31 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                 memset(&stop_when, 0, sizeof(stop_when));
             }
 
+
             while (TRUE) {
                 /* Check for break signal. */
-                __check_abort_f(__clib4);
+                if (select_check_abort(__clib4, &sw, backup_file_read_fds, total_file_fd)) {
+                    __set_errno_r(__clib4, EINTR);
+                    result = -1;
+                    break;
+                }
+
+                /* A cancellation point: leave, free the sets, then act on it. */
+                if (__clib4->__thread_cancel_pending_hook != NULL && __clib4->__thread_cancel_pending_hook()) {
+                    cancel_pending = TRUE;
+                    __set_errno_r(__clib4, EINTR);
+                    result = -1;
+                    break;
+                }
+
+                /* Signals pthread_kill() sent this thread run here. A signal
+                   caught since the call began (its handler ran) ends the wait. */
+                __run_thread_signals(__clib4);
+                if (__clib4->__signals_caught != signals_caught) {
+                    __set_errno_r(__clib4, EINTR);
+                    result = -1;
+                    break;
+                }
 
                 if (signal_mask_ptr) {
                     ULONG signals = CheckSignal(*signal_mask_ptr);
@@ -891,7 +1218,11 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                     SHOWMSG("interrupted by a caught signal");
                 } else if ((result < 0 && __get_errno() == EINTR) || FLAG_IS_SET(break_mask, __clib4->__break_signal_mask)) {
                     SetSignal(__clib4->__break_signal_mask, __clib4->__break_signal_mask);
-                    __check_abort_f(__clib4);
+                    if (select_check_abort(__clib4, &sw, backup_file_read_fds, total_file_fd)) {
+                        __set_errno_r(__clib4, EINTR);
+                        result = -1;
+                        break;
+                    }
                 }
 
                 if (0 == result && signal_mask_ptr) {
@@ -922,9 +1253,49 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                     if (fd != NULL) {
                         if (file_read_fds != NULL && FD_ISSET(i, file_read_fds)) {
                             if (FLAG_IS_SET(fd->fd_Flags, FDF_READ)) {
-                                /* Is this a poll socket? */
-                                if (FLAG_IS_SET(fd->fd_Flags, FDF_POLL)) {
+                                enum pipe_input pipe_state = FLAG_IS_SET(fd->fd_Flags, FDF_PIPE) ?
+                                                             pipe_input_state(__clib4, fd, FLAG_IS_SET(fd->fd_Flags, FDF_POLL)) :
+                                                             PIPE_INPUT_UNKNOWN;
+
+                                /* A pipe made by pipe(): data waiting, or empty with a writer left. */
+                                if (pipe_state == PIPE_INPUT_READY ||
+                                    (pipe_state == PIPE_INPUT_NO_WRITER && FLAG_IS_CLEAR(fd->fd_Flags, FDF_POLL))) {
+                                    got_input = TRUE;
+                                }
+                                else if (pipe_state == PIPE_INPUT_NONE) {
+                                    /* Nothing to read yet */
+                                }
+                                /* poll() marks every descriptor it watches with FDF_POLL. Before,
+                                 * all of them were tested with Input(), the process's own stdin,
+                                 * which says nothing about any other descriptor. */
+                                else if (FLAG_IS_SET(fd->fd_Flags, FDF_POLL) && i == STDIN_FILENO &&
+                                         FLAG_IS_SET(fd->fd_Flags, FDF_STDIO)) {
                                     if (WaitForChar(Input(), 1)) {
+                                        got_input = TRUE;
+                                    }
+                                }
+                                /* An interactive one is asked itself. */
+                                else if (FLAG_IS_SET(fd->fd_Flags, FDF_POLL) && FLAG_IS_SET(fd->fd_Flags, FDF_IS_INTERACTIVE)) {
+                                    if (WaitForChar(fd->fd_File, 1))
+                                        got_input = TRUE;
+                                }
+                                else if (FLAG_IS_SET(fd->fd_Flags, FDF_POLL)) {
+                                    BOOL is_file = FALSE;
+                                    int64 waiting = (pipe_state == PIPE_INPUT_NO_WRITER) ? 0 : bytes_waiting(fd, &is_file);
+
+                                    /* A plain file is always readable. Anything else (a pipe, a
+                                     * handle of another handler, no answer) is readable with data
+                                     * waiting; when it is empty, end-of-file cannot be told for
+                                     * sure, so the old test still decides. */
+                                    /* No writer left: end-of-file, which a read() reports, so
+                                     * this is readable (as in the test without a timeout). */
+                                    if (pipe_state == PIPE_INPUT_NO_WRITER) {
+                                        got_input = TRUE;
+                                    }
+                                    else if (waiting < 0 || !is_file || FLAG_IS_SET(fd->fd_Flags, FDF_PIPE)) {
+                                        if (waiting > 0 || WaitForChar(Input(), 1))
+                                            got_input = TRUE;
+                                    } else {
                                         got_input = TRUE;
                                     }
                                 }
@@ -943,20 +1314,25 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                                         }
                                     }
                                 } else {
-                                    /* A redirected standard stream that is a file, a
-                                       pipe, or a file opened by name. */
-                                    if (is_stdio_file(fd)) {
+                                    struct ExamineData *fib;
+
+                                    /* For a file we check how much data is now in the file and
+                                       compare it against the current file position. If there's
+                                       unread data in the file, we will be able to read from it.
+                                       For pipes, any data reported to be in the "file" indicates
+                                       that there is something worth reading available. */
+                                    /* A plain file is always ready to read (POSIX), a
+                                       read returns at once. */
+                                    if (is_stdio_file(fd) || FLAG_IS_SET(fd->fd_Flags, FDF_CACHE_POSITION)) {
                                         got_input = TRUE;
-                                    } else if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_CACHE_POSITION)) {
-                                        /* A pipe: data, or end-of-file */
-                                        if (pipe_input_ready(fd))
-                                            got_input = TRUE;
                                     } else {
-                                        /* A file on a file system. POSIX: "File descriptors
-                                           associated with regular files shall always select
-                                           true for ready to read": a read returns at once,
-                                           with data or at end-of-file. */
-                                        got_input = TRUE;
+                                        fib = ExamineObjectTags(EX_FileHandleInput, fd->fd_File, TAG_DONE);
+                                        if (fib != NULL) {
+                                            /* Does the pipe contain any data to read? */
+                                            if (fib->FileSize != 0)
+                                                got_input = TRUE;
+                                            FreeDosObject(DOS_EXAMINEDATA, fib);
+                                        }
                                     }
                                 }
                             }
@@ -967,7 +1343,9 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                                          pipe_output_room(__clib4, fd) : -1;
 
                             /* A pipe made by pipe(), with its read end here: writable
-                             * while PIPE_BUF bytes still fit. */
+                             * while PIPE_BUF bytes still fit. Before, a pipe always
+                             * counted as writable, so "write until poll() says full"
+                             * never stopped. */
                             if (room >= 0) {
                                 if (room >= PIPE_BUF)
                                     got_output = TRUE;
@@ -1023,18 +1401,9 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                 /* No I/O ready yet. Delay a tick to avoid busy-waiting, restore
                  * the sets and retry. Delay is placed here rather than at the top
                  * of the loop so that data available on the very first iteration
-                 * is returned without an unnecessary 1-tick wait. */
-                Delay(1);
-
-                /* A signal caught meanwhile (^C included) ends the wait */
-                __check_abort_f(__clib4);
-                /* Signals pthread_kill() sent this thread run here; a handler counts. */
-                __run_thread_signals(__clib4);
-                if (__clib4->__signals_caught != signals_caught) {
-                    __set_errno(EINTR);
-                    result = ERROR;
-                    break;
-                }
+                 * is returned without an unnecessary 1-tick wait. A pipe of
+                 * ours that gets data or loses its writer ends the wait early. */
+                select_waiter_wait(__clib4, &sw, backup_file_read_fds, total_file_fd);
 
                 copy_fd_set(socket_read_fds, backup_socket_read_fds, num_socket_used);
                 copy_fd_set(socket_write_fds, backup_socket_write_fds, num_socket_used);
@@ -1045,20 +1414,51 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
             }
         } else {
             ULONG break_mask;
+            /* kill() from another program rings it; not if the caller
+               waits for that bit itself */
+            ULONG kill_wake = __kill_wake_mask(__clib4) & ~signal_mask;
+            BOOL handled = FALSE;
 
-            break_mask = signal_mask;
+            break_mask = signal_mask | kill_wake;
 
             if (__clib4->__check_abort_enabled)
                 break_mask |= __clib4->__break_signal_mask;
 
-            result = __WaitSelect(total_socket_fd, socket_read_fds, socket_write_fds, socket_except_fds, (struct timeval *) timeout, &break_mask);
-            if (result < 0 && __get_errno() == EINTR && __interrupted_by_signal(__clib4)) {
-                /* A caught signal interrupted the wait (__SIGNAL_WAKE): EINTR stands. */
-                SHOWMSG("interrupted by a caught signal");
-            } else if ((result < 0 && __get_errno() == EINTR) || FLAG_IS_SET(break_mask, __clib4->__break_signal_mask)) {
-                SetSignal(__clib4->__break_signal_mask, __clib4->__break_signal_mask);
-                __check_abort_f(__clib4);
+            if (kill_wake != 0) {
+                /* A bit left set by a kill() whose signal was taken already
+                   (by __check_abort_f(), say) must not end this wait. One
+                   still pending that runs a handler ends it before it
+                   starts; a kill() from now on rings the bit again. */
+                SetSignal(0, kill_wake);
+                handled = __kill_deliver(__clib4, 0, TRUE);
             }
+
+            if (handled) {
+                __set_errno_r(__clib4, EINTR);
+                result = -1;
+                break_mask = 0;
+            } else {
+                result = __WaitSelect(total_socket_fd, socket_read_fds, socket_write_fds, socket_except_fds, (struct timeval *) timeout, &break_mask);
+                if (result < 0 && __get_errno() == EINTR && __interrupted_by_signal(__clib4)) {
+                    /* A caught signal interrupted the wait (__SIGNAL_WAKE): EINTR stands. */
+                    SHOWMSG("interrupted by a caught signal");
+                    handled = TRUE;
+                } else if ((result < 0 && __get_errno() == EINTR) || FLAG_IS_SET(break_mask, __clib4->__break_signal_mask)) {
+                    SetSignal(__clib4->__break_signal_mask, __clib4->__break_signal_mask);
+                    handled = select_check_abort(__clib4, &sw, backup_file_read_fds, total_file_fd);
+                }
+                if (!handled && kill_wake != 0 && (break_mask & kill_wake) != 0)
+                    handled = __kill_deliver(__clib4, 0, TRUE);
+                /* Ended by the kill() signal with nothing ready: EINTR too, also
+                   when its signal was ignored (the descriptor sets were not
+                   kept for a second wait) */
+                if (result == 0 && (handled || (kill_wake != 0 && (break_mask & kill_wake) != 0 &&
+                                                (break_mask & signal_mask) == 0))) {
+                    __set_errno_r(__clib4, EINTR);
+                    result = -1;
+                }
+            }
+            break_mask &= ~kill_wake;
 
             if (signal_mask_ptr != NULL && (break_mask & signal_mask) != 0)
                 (*signal_mask_ptr) = signal_mask & break_mask;
@@ -1101,8 +1501,30 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
             memset(&stop_when, 0, sizeof(stop_when));
         }
 
+
         while (TRUE) {
-            __check_abort_f(__clib4);
+            if (select_check_abort(__clib4, &sw, backup_file_read_fds, total_file_fd)) {
+                __set_errno_r(__clib4, EINTR);
+                result = -1;
+                break;
+            }
+
+            /* A cancellation point: leave, free the sets, then act on it. */
+            if (__clib4->__thread_cancel_pending_hook != NULL && __clib4->__thread_cancel_pending_hook()) {
+                cancel_pending = TRUE;
+                __set_errno_r(__clib4, EINTR);
+                result = -1;
+                break;
+            }
+
+            /* Signals pthread_kill() sent this thread run here. A signal
+               caught since the call began (its handler ran) ends the wait. */
+            __run_thread_signals(__clib4);
+            if (__clib4->__signals_caught != signals_caught) {
+                __set_errno_r(__clib4, EINTR);
+                result = -1;
+                break;
+            }
 
             result = 0;
             for (i = 0; i < total_file_fd; i++) {
@@ -1116,10 +1538,24 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
 #ifdef SOCKET_DEBUG
                             SHOWVALUE(FLAG_IS_SET(fd->fd_Flags, FDF_TERMIOS));
 #endif
+                            /* The tests below count a POLL descriptor, and a NON_BLOCKING
+                             * one that is not TERMIOS, as readable at once. */
+                            BOOL ready_before = FLAG_IS_SET(fd->fd_Flags, FDF_POLL) ||
+                                                (FLAG_IS_SET(fd->fd_Flags, FDF_NON_BLOCKING) && FLAG_IS_CLEAR(fd->fd_Flags, FDF_TERMIOS));
+                            enum pipe_input pipe_state = FLAG_IS_SET(fd->fd_Flags, FDF_PIPE) ?
+                                                         pipe_input_state(__clib4, fd, ready_before) : PIPE_INPUT_UNKNOWN;
+
+                            /* A pipe made by pipe(): readable with data waiting or at
+                             * (likely) end-of-file. Before, every polled pipe counted as
+                             * readable at once, so poll() never waited on an empty pipe. */
+                            if (pipe_state != PIPE_INPUT_UNKNOWN) {
+                                if (pipe_state == PIPE_INPUT_READY || pipe_state == PIPE_INPUT_NO_WRITER)
+                                    got_input = TRUE;
+                            }
                             /* Check first if this is a POLL/TERMIOS FD
                              * In this case don't wait for char
                             */
-                            if (FLAG_IS_SET(fd->fd_Flags, FDF_POLL)) {
+                            else if (FLAG_IS_SET(fd->fd_Flags, FDF_POLL)) {
 #ifdef SOCKET_DEBUG
                                 SHOWVALUE("FLAG_IS_SET(fd->fd_Flags, FDF_POLL)");
 #endif
@@ -1134,12 +1570,6 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                                 if (WaitForChar(readFile, 1)) {
                                     got_input = TRUE;
                                 }
-                            }
-                            /* A pipe is ready with data or at end-of-file, whether
-                             * its reads block or not. */
-                            else if (FLAG_IS_SET(fd->fd_Flags, FDF_PIPE)) {
-                                if (pipe_input_ready(fd))
-                                    got_input = TRUE;
                             }
                             else if (FLAG_IS_SET(fd->fd_Flags, FDF_NON_BLOCKING)) {
 #ifdef SOCKET_DEBUG
@@ -1161,15 +1591,18 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                                 SHOWVALUE("FLAG_IS_SET(fd->fd_Flags, FDF_IS_INTERACTIVE");
                                 SHOWVALUE(i);
 #endif
-                                if (is_stdio_file(fd)) {
+                                /* POSIX: "File descriptors associated with regular files
+                                   shall always select true for ready to read": a read
+                                   returns at once, with data or at end-of-file. */
+                                if (is_stdio_file(fd) || FLAG_IS_SET(fd->fd_Flags, FDF_CACHE_POSITION)) {
                                     got_input = TRUE;
-                                } else if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_CACHE_POSITION)) {
-                                    /* A pipe: data, or end-of-file */
-                                    if (pipe_input_ready(fd))
-                                        got_input = TRUE;
                                 } else {
-                                    /* A regular file is always ready to read (see above). */
-                                    got_input = TRUE;
+                                    struct ExamineData *fib = ExamineObjectTags(EX_FileHandleInput, fd->fd_File, TAG_DONE);
+                                    if (fib != NULL) {
+                                        if (fib->FileSize != 0)
+                                            got_input = TRUE;
+                                        FreeDosObject(DOS_EXAMINEDATA, fib);
+                                    }
                                 }
                             }
                         }
@@ -1181,7 +1614,7 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
 
                             assert(FLAG_IS_CLEAR(fd->fd_Flags, FDF_IS_SOCKET));
                             /* A pipe made by pipe(), with its read end here: writable
-                             * while PIPE_BUF bytes still fit (as in the loop above) */
+                             * while PIPE_BUF bytes still fit (as in the waiting loop) */
                             if (room < 0 || room >= PIPE_BUF)
                                 got_output = TRUE;
                         }
@@ -1227,18 +1660,9 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
             }
 
             /* Delay a tick to avoid busy-waiting. Placed at the end so that
-             * data available on the first iteration is returned immediately. */
-            Delay(1);
-
-            /* A signal caught meanwhile (^C included) ends the wait */
-            __check_abort_f(__clib4);
-            /* Signals pthread_kill() sent this thread run here; a handler counts. */
-            __run_thread_signals(__clib4);
-            if (__clib4->__signals_caught != signals_caught) {
-                __set_errno(EINTR);
-                result = ERROR;
-                break;
-            }
+             * data available on the first iteration is returned immediately.
+             * A pipe of ours that gets data or loses its writer ends it early. */
+            select_waiter_wait(__clib4, &sw, backup_file_read_fds, total_file_fd);
 
             copy_fd_set(file_read_fds, backup_file_read_fds, num_file_used);
             copy_fd_set(file_write_fds, backup_file_write_fds, num_file_used);
@@ -1274,6 +1698,8 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
 
 out:
 
+    select_waiter_end(__clib4, &sw);
+
     free_fd_set(__clib4, socket_read_fds);
     free_fd_set(__clib4, socket_write_fds);
     free_fd_set(__clib4, socket_except_fds);
@@ -1287,6 +1713,10 @@ out:
 
     free_fd_set(__clib4, backup_file_read_fds);
     free_fd_set(__clib4, backup_file_write_fds);
+
+    /* A cancelled thread ends here, with nothing left allocated. */
+    if (cancel_pending && __clib4->__thread_testcancel_hook != NULL)
+        __clib4->__thread_testcancel_hook();
 
     __check_thread_end_f(__clib4);
 
