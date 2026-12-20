@@ -170,6 +170,15 @@ get_file_descriptor_nolock(struct _clib4 *__clib4, int file_descriptor) {
     return fd;
 }
 
+/* A standard stream (fd 0-2) that is neither a console nor a pipe: a plain
+ * file, as with redirected input or output. Such a file is always ready: a
+ * read or write returns at once, with data or at end-of-file. */
+static INLINE BOOL
+is_stdio_file(struct fd *fd) {
+    return (BOOL) (FLAG_IS_SET(fd->fd_Flags, FDF_STDIO) && FLAG_IS_CLEAR(fd->fd_Flags, FDF_IS_INTERACTIVE) &&
+                   FLAG_IS_CLEAR(fd->fd_Flags, FDF_PIPE));
+}
+
 static void
 map_descriptor_sets(
         struct _clib4 *__clib4,
@@ -254,19 +263,14 @@ map_descriptor_sets(
 #endif
                 }
             } else {
-                /* We watch files bound to console streams and disk files which may have data stored in them. */
-                if (FLAG_IS_SET(fd->fd_Flags, FDF_STDIO) && FLAG_IS_CLEAR(fd->fd_Flags, FDF_IS_INTERACTIVE)) {
-#ifdef SOCKET_DEBUG
-                    SHOWMSG("this is a file, or otherwise unsuitable");
-#endif
-                    continue;
-                }
+                /* We watch files bound to console streams, pipes and disk files which may have data stored in them,
+                 * standard streams included. */
 
-                /* If we are dealing with STDIN, mark it as Socket. This flag is used in
+                /* If we are dealing with a console STDIN, mark it as Socket. This flag is used in
                  * read() calls to handle carriage return.
                  * Use fd number (file_fd), not the BPTR (fd->fd_File).
                  */
-                if (file_fd == STDIN_FILENO) {
+                if (file_fd == STDIN_FILENO && FLAG_IS_SET(fd->fd_Flags, FDF_IS_INTERACTIVE)) {
                     SET_FLAG(fd->fd_Flags, FDF_NON_BLOCKING);
                     SET_FLAG(fd->fd_Flags, FDF_STDIN_AS_SOCKET);
                 }
@@ -289,8 +293,10 @@ map_descriptor_sets(
                     }
 
                     /* If we can't make assumptions about the file position, then
-                       this better be a pipe. */
-                    if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_CACHE_POSITION) && NOT EXD_IS_PIPE(fib)) {
+                       this better be a pipe. A standard stream that is not a pipe
+                       may also be a plain file (redirected input or output). */
+                    if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_CACHE_POSITION) &&
+                        (is_stdio_file(fd) ? NOT EXD_IS_FILE(fib) : NOT EXD_IS_PIPE(fib))) {
                         FreeDosObject(DOS_EXAMINEDATA, fib);
 #ifdef SOCKET_DEBUG
                         SHOWMSG("file is unusable; it is not a file system and not a pipe.");
@@ -894,7 +900,9 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                                        unread data in the file, we will be able to read from it.
                                        For pipes, any data reported to be in the "file" indicates
                                        that there is something worth reading available. */
-                                    if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_CACHE_POSITION)) {
+                                    if (is_stdio_file(fd)) {
+                                        got_input = TRUE;
+                                    } else if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_CACHE_POSITION)) {
                                         /* A pipe: data, or end-of-file */
                                         if (pipe_input_ready(fd))
                                             got_input = TRUE;
@@ -1084,7 +1092,7 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                             }
                             /* A pipe is ready with data or at end-of-file, whether
                              * its reads block or not. */
-                            else if (FLAG_IS_SET(fd->fd_Flags, FDF_PIPE) && i != STDIN_FILENO) {
+                            else if (FLAG_IS_SET(fd->fd_Flags, FDF_PIPE)) {
                                 if (pipe_input_ready(fd))
                                     got_input = TRUE;
                             }
@@ -1108,7 +1116,9 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                                 SHOWVALUE("FLAG_IS_SET(fd->fd_Flags, FDF_IS_INTERACTIVE");
                                 SHOWVALUE(i);
 #endif
-                                if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_CACHE_POSITION)) {
+                                if (is_stdio_file(fd)) {
+                                    got_input = TRUE;
+                                } else if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_CACHE_POSITION)) {
                                     /* A pipe: data, or end-of-file */
                                     if (pipe_input_ready(fd))
                                         got_input = TRUE;
