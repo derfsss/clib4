@@ -224,7 +224,19 @@ __open_r(struct _clib4 *__clib4, const char *path_name, int open_flag, ... /* mo
                 }
             }
         }
-        create_new_file = TRUE;
+
+        /* The mode applies only to a file this call creates: O_CREAT on a
+           file that already exists leaves its permissions alone. */
+        if (FLAG_IS_SET(open_flag, O_EXCL)) {
+            create_new_file = TRUE;
+        } else {
+            BPTR existing = Lock((STRPTR) path_name, SHARED_LOCK);
+
+            if (existing != BZERO)
+                UnLock(existing);
+            else if (IoErr() == ERROR_OBJECT_NOT_FOUND)
+                create_new_file = TRUE;
+        }
     }
     else {
         dir_lock = Lock((STRPTR) path_name, SHARED_LOCK);
