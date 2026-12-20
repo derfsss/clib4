@@ -17,6 +17,10 @@ __duplicate_fd(struct fd *duplicate_fd, struct fd *original_fd) {
 	/* Initialize the duplicate to match the original. */
 	__initialize_fd(duplicate_fd, original_fd->fd_Action, original_fd->fd_DefaultFile, original_fd->fd_Flags, original_fd->fd_Lock);
 
+	/* FD_CLOEXEC belongs to a descriptor, not to the open file: a new
+	   descriptor starts with it clear (POSIX dup(), dup2(), F_DUPFD). */
+	CLEAR_FLAG(duplicate_fd->fd_Flags, FDF_CLOEXEC);
+
 	/* Figure out where the linked list of file descriptors associated
 	   with this one starts. */
 	if (original_fd->fd_Original != NULL)

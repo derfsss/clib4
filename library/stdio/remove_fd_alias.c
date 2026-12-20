@@ -33,13 +33,23 @@ __remove_fd_alias(struct _clib4 *__clib4, struct fd *fd) {
         struct fd *first_alias;
         struct fd *next_alias;
         struct fd *list_fd;
+        BOOL first_alias_cloexec;
 
         /* The first link now becomes the original resource */
         first_alias = fd->fd_NextAlias;
         next_alias = first_alias->fd_NextAlias;
 
+        /* FD_CLOEXEC is the alias's own descriptor flag; it must survive
+           taking over the original's state. */
+        first_alias_cloexec = FLAG_IS_SET(first_alias->fd_Flags, FDF_CLOEXEC);
+
         /* Structure copy... */
         (*first_alias) = (*fd);
+
+        if (first_alias_cloexec)
+            SET_FLAG(first_alias->fd_Flags, FDF_CLOEXEC);
+        else
+            CLEAR_FLAG(first_alias->fd_Flags, FDF_CLOEXEC);
 
         /* Fix up the linkage. */
         first_alias->fd_NextAlias = next_alias;

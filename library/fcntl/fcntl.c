@@ -36,7 +36,7 @@ fcntl(int file_descriptor, int cmd, ... /* int arg */) {
     /* F_DUPFD will need to modify the file descriptor table, which is why
        the stdio lock needs to be obtained here, before the individual
        file descriptor lock is held. */
-    if (cmd == F_DUPFD) {
+    if (cmd == F_DUPFD || cmd == F_DUPFD_CLOEXEC) {
         __stdio_lock(__clib4);
         stdio_locked = TRUE;
     }
@@ -130,9 +130,11 @@ fcntl(int file_descriptor, int cmd, ... /* int arg */) {
         case F_GETFD:
             SHOWMSG("cmd=F_GETFD");
 
-            /* Return FD_CLOEXEC if the FDF_CLOEXEC flag is set */
+            /* FD_CLOEXEC is a file descriptor flag: it is kept in the table
+               entry of the descriptor given, not in the entry of the
+               resource it may be an alias of. */
             result = 0;
-            if (FLAG_IS_SET(fd->fd_Flags, FDF_CLOEXEC))
+            if (FLAG_IS_SET(__clib4->__fd[file_descriptor]->fd_Flags, FDF_CLOEXEC))
                 result = FD_CLOEXEC;
 
             D(("F_GETFD: fd=%d, cloexec=%d\n", file_descriptor, result));
@@ -147,12 +149,13 @@ fcntl(int file_descriptor, int cmd, ... /* int arg */) {
 
             D(("F_SETFD: fd=%d, flags=0x%x\n", file_descriptor, flags));
 
-            /* Set or clear the FDF_CLOEXEC flag based on FD_CLOEXEC */
+            /* Set or clear FDF_CLOEXEC in this descriptor's own table
+               entry only (see F_GETFD). */
             if (FLAG_IS_SET(flags, FD_CLOEXEC)) {
-                SET_FLAG(fd->fd_Flags, FDF_CLOEXEC);
+                SET_FLAG(__clib4->__fd[file_descriptor]->fd_Flags, FDF_CLOEXEC);
                 D(("Setting FD_CLOEXEC on fd=%d\n", file_descriptor));
             } else {
-                CLEAR_FLAG(fd->fd_Flags, FDF_CLOEXEC);
+                CLEAR_FLAG(__clib4->__fd[file_descriptor]->fd_Flags, FDF_CLOEXEC);
                 D(("Clearing FD_CLOEXEC on fd=%d\n", file_descriptor));
             }
 
@@ -232,8 +235,9 @@ fcntl(int file_descriptor, int cmd, ... /* int arg */) {
             break;
 
         case F_DUPFD:
+        case F_DUPFD_CLOEXEC:
 
-            SHOWMSG("cmd=F_DUPFD");
+            SHOWMSG("cmd=F_DUPFD/F_DUPFD_CLOEXEC");
 
             va_start(arg, cmd);
             fdbase = va_arg(arg, int);
@@ -270,6 +274,11 @@ fcntl(int file_descriptor, int cmd, ... /* int arg */) {
 
             /* Got a file descriptor, duplicate it */
             __duplicate_fd(__clib4->__fd[vacant_slot], fd);
+
+            /* The new descriptor starts with FD_CLOEXEC clear, unless
+               F_DUPFD_CLOEXEC asked for it. */
+            if (cmd == F_DUPFD_CLOEXEC)
+                SET_FLAG(__clib4->__fd[vacant_slot]->fd_Flags, FDF_CLOEXEC);
 
             result = vacant_slot;
 
