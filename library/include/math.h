@@ -274,11 +274,7 @@ extern double roundeven (double x);
 extern float roundevenf(float x);
 extern long double roundevenl(long double x);
 
-#if !defined(__cplusplus) && !defined(shared_comp)
-#define log2(x) (log (x) / _M_LN2)
-#else
 extern double log2(double x);
-#endif
 
 extern float log2f(float x);
 extern long double log2l(long double x);
