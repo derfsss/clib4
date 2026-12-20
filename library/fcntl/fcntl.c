@@ -167,8 +167,10 @@ fcntl(int file_descriptor, int cmd, ... /* int arg */) {
             flags = va_arg(arg, int);
             va_end(arg);
 
-            /* If someone ask us o set STDIN_FILENO as O_NONBLOCK don't set it but don't return an error */
-            if (file_descriptor == STDIN_FILENO || file_descriptor == STDOUT_FILENO || file_descriptor == STDERR_FILENO) {
+            /* If someone ask us o set STDIN_FILENO as O_NONBLOCK don't set it but don't return an error.
+             * A standard stream that is a pipe is switched for real, as other pipes are. */
+            if ((file_descriptor == STDIN_FILENO || file_descriptor == STDOUT_FILENO || file_descriptor == STDERR_FILENO) &&
+                FLAG_IS_CLEAR(fd->fd_Flags, FDF_PIPE)) {
                 SHOWMSG("Setting fake O_NONBLOCK on STDIN_FILENO");
                 if (FLAG_IS_SET(flags, O_NONBLOCK))
                     SET_FLAG(fd->fd_Flags, FDF_NON_BLOCKING);
