@@ -38,25 +38,6 @@
 #include "socket_headers.h"
 #endif /* _SOCKET_HEADERS_H */
 
-const struct _ns_flagdata _ns_flagdata[16] = {
-                    {0x8000, 15},
-                    {0x7800, 11},
-                    {0x0400, 10},
-                    {0x0200, 9},
-                    {0x0100, 8},
-                    {0x0080, 7},
-                    {0x0040, 6},
-                    {0x0020, 5},
-                    {0x0010, 4},
-                    {0x000f, 0},
-                    {0x0000, 0},
-                    {0x0000, 0},
-                    {0x0000, 0},
-                    {0x0000, 0},
-                    {0x0000, 0},
-                    {0x0000, 0},
-            };
-
 unsigned
 ns_get16(const unsigned char *cp) {
     return cp[0] << 8 | cp[1];
