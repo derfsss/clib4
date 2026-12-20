@@ -23,11 +23,11 @@ inet_addr(const char *addr) {
         goto out;
     }
 
+    /* A string that is not an address gives INADDR_NONE; it is not an
+       error of the call, so errno is left alone. */
     struct in_addr a;
-    if (!inet_aton(addr, &a)) {
-        __set_errno(EFAULT);
+    if (!inet_aton(addr, &a))
         goto out;
-    }
     result = a.s_addr;
 
 out:

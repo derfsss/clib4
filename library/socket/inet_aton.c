@@ -7,6 +7,7 @@
 #endif /* _SOCKET_HEADERS_H */
 
 #include <ctype.h>
+#include <stdint.h>
 
 /* 
  * Check whether "cp" is a valid ascii representation
@@ -42,28 +43,51 @@ inet_aton(const char *cp, struct in_addr *addr) {
          * Values are specified as for C:
          * 0x=hex, 0=octal, other=decimal.
          */
-        val = 0;
+        uint64_t part = 0;
+        int digits = 0;
+
+        /* Every part starts with a digit: "", ".", "1..2" and "1.2.3."
+           are not addresses. */
+        if (!isascii(*cp) || !isdigit(*cp)) {
+            result = 0;
+            goto out;
+        }
+
         base = 10;
         if (*cp == '0') {
-            if (*++cp == 'x' || *cp == 'X')
+            if (*++cp == 'x' || *cp == 'X') {
                 base = 16, cp++;
-            else
+            } else {
                 base = 8;
+                digits = 1; /* the "0" itself */
+            }
         }
         while ((c = *cp) != '\0') {
             if (isascii(c) && isdigit(c)) {
-                val = (val * base) + (c - '0');
-                cp++;
-                continue;
+                if (base == 8 && (c == '8' || c == '9')) {
+                    result = 0;
+                    goto out;
+                }
+                part = (part * base) + (c - '0');
+            } else if (base == 16 && isascii(c) && isxdigit(c)) {
+                part = (part << 4) + (c + 10 - (islower(c) ? 'a' : 'A'));
+            } else {
+                break;
             }
-            if (base == 16 && isascii(c) && isxdigit(c)) {
-                val = (val << 4) +
-                      (c + 10 - (islower(c) ? 'a' : 'A'));
-                cp++;
-                continue;
+            /* A part never holds more than 32 bits: do not let it wrap. */
+            if (part > 0xffffffffULL) {
+                result = 0;
+                goto out;
             }
-            break;
+            digits++;
+            cp++;
         }
+        /* "0x" with no hex digit after it */
+        if (digits == 0) {
+            result = 0;
+            goto out;
+        }
+        val = (ULONG) part;
         if (*cp == '.') {
             /*
              * Internet format:
