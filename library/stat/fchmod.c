@@ -78,6 +78,12 @@ fchmod(int file_descriptor, mode_t mode) {
         goto out;
     }
 
+    /* The mode given here replaces the one open(O_CREAT) would set when the
+       new file is closed. */
+    CLEAR_FLAG(fd->fd_Flags, FDF_CREATED);
+    if (fd->fd_Original != NULL)
+        CLEAR_FLAG(fd->fd_Original->fd_Flags, FDF_CREATED);
+
     result = OK;
 
 out:

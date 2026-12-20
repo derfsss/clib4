@@ -44,6 +44,7 @@ __open_r(struct _clib4 *__clib4, const char *path_name, int open_flag, ... /* mo
     int i;
     BOOL is_directory = FALSE;
     mode_t create_mode = 0;
+    LONG old_protection = -1;
 
     /* The permissions of a file that O_CREAT makes: the mode argument, less
        this process' file mode creation mask (POSIX). They are set when the
@@ -202,6 +203,10 @@ __open_r(struct _clib4 *__clib4, const char *path_name, int open_flag, ... /* mo
                     __set_errno(EACCES);
                     goto out;
                 }
+
+                /* MODE_NEWFILE replaces the file, and the new one would get
+                   the default protection: keep the old one to put back. */
+                old_protection = (LONG) fib->Protection;
 
             	open_mode = MODE_NEWFILE;
 
@@ -398,8 +403,20 @@ directory:
         }
 
         if (create_new_file && is_file_system) {
-            SET_FLAG(fd->fd_Flags, FDF_CREATED);
-            fd->fd_CreateMode = create_mode;
+            /* Give the new file its mode now, so that stat() shows it and a
+               chmod() before close() is kept. The file system refuses writes
+               through handles that are already open once a file is write
+               protected, so a mode without owner write keeps it for now, and
+               the close of this descriptor sets the mode in full. */
+            SetProtection((STRPTR) path_name, (LONG) __convert_mode_to_protection(create_mode | S_IWUSR));
+
+            if (FLAG_IS_CLEAR(create_mode, S_IWUSR)) {
+                SET_FLAG(fd->fd_Flags, FDF_CREATED);
+                fd->fd_CreateMode = create_mode;
+            }
+        } else if (old_protection != -1 && is_file_system) {
+            /* O_TRUNC replaced an existing file: it keeps its permissions. */
+            SetProtection((STRPTR) path_name, old_protection);
         }
     }
     if (FLAG_IS_SET(open_flag, O_LITTLE_ENDIAN)) {
