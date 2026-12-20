@@ -133,6 +133,7 @@ extern int lstat(const char * path_name, struct stat * buffer);
 extern int chmod(const char * path_name, mode_t mode);
 extern int fchmod(int file_descriptor, mode_t mode);
 extern int mkdir(const char * path_name, mode_t mode);
+extern int mkfifo(const char * path_name, mode_t mode);
 extern int rmdir(const char * path_name);
 
 extern int futimens(int fd, const struct timespec times[2]);

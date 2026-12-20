@@ -27,6 +27,15 @@ extern void __stat_fallback_ino(struct stat *st, BPTR lock, BPTR file);
 extern BOOL __examine_device_name(const char *name, LONG lock_error, struct ExamineData *exd);
 extern BPTR __lock(const char *name, const int mode, int *link_length, char *real_name, size_t real_name_size);
 
+/* unistd/readlink.c: the text stored in a soft link, as symlink() gave it.
+   __read_stored_link() needs __dos_reports_soft_links(). */
+extern BOOL __dos_reports_soft_links(void);
+extern int __read_stored_link(struct _clib4 *__clib4, const char *name, char *target, LONG target_size);
+
+/* stat/fifo_channel.c: the PIPE: channel behind a FIFO that mkfifo() made */
+extern BOOL __fifo_channel(struct _clib4 *__clib4, const char *name, char *channel, size_t channel_size);
+extern void __fifo_stat(struct stat *st);
+
 /****************************************************************************/
 
 #endif /* _STAT_HEADERS_H */

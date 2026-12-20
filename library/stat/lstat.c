@@ -97,6 +97,16 @@ lstat(const char *path_name, struct stat *st) {
     }
 
     if (link_length > 0) {
+        char channel[64];
+
+        /* A FIFO made by mkfifo() is a soft link to a PIPE: channel. */
+        if (__fifo_channel(__clib4, path_name, channel, sizeof(channel))) {
+            __fifo_stat(st);
+
+            result = OK;
+            goto out;
+        }
+
         time_t mtime = 0;
         struct DevProc *dvp = GetDeviceProcFlags((STRPTR) path_name, 0, LDF_ALL);
         struct MsgPort *port = NULL;

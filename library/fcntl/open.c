@@ -10,6 +10,10 @@
 #include "stdlib_memory.h"
 #endif /* _STDLIB_MEMORY_H */
 
+#ifndef _STAT_HEADERS_H
+#include "stat_headers.h"
+#endif /* _STAT_HEADERS_H */
+
 int
 open(const char *path_name, int open_flag, ... /* mode_t mode */) {
     struct _clib4 *__clib4 = __CLIB4;
@@ -43,6 +47,8 @@ __open_r(struct _clib4 *__clib4, const char *path_name, int open_flag, ... /* mo
     int result = ERROR;
     int i;
     BOOL is_directory = FALSE;
+    BOOL is_fifo = FALSE;
+    char fifo_name[96];
     mode_t create_mode = 0;
     LONG old_protection = -1;
 
@@ -136,7 +142,32 @@ __open_r(struct _clib4 *__clib4, const char *path_name, int open_flag, ... /* mo
         }
     }
 
-    if (Strnicmp(path_name, "PIPE:", 5) == SAME && FLAG_IS_SET(open_flag, O_CREAT)) {
+    /* A FIFO that mkfifo() made is a soft link to a PIPE: channel, which
+       Lock() cannot reach (ERROR_ACTION_NOT_KNOWN): open the channel. */
+    if (Strnicmp(path_name, "PIPE:", 5) != SAME && Strnicmp(path_name, "NIL:", 4) != SAME) {
+        BPTR probe = Lock((STRPTR) path_name, SHARED_LOCK);
+
+        if (probe != BZERO) {
+            UnLock(probe);
+        } else if (IoErr() == ERROR_ACTION_NOT_KNOWN &&
+                   __fifo_channel(__clib4, path_name, fifo_name, sizeof(fifo_name) - 20)) {
+            if (FLAG_IS_SET(open_flag, O_CREAT) && FLAG_IS_SET(open_flag, O_EXCL)) {
+                __set_errno(EEXIST);
+                goto out;
+            }
+
+            snprintf(&fifo_name[strlen(fifo_name)], 20, "/%d/1%s", PIPE_CAPACITY,
+                     FLAG_IS_SET(open_flag, O_NONBLOCK) ? "/NOBLOCK" : "");
+
+            path_name = fifo_name;
+            is_fifo = TRUE;
+        }
+    }
+
+    if (is_fifo) {
+        /* Writers join the channel with MODE_NEWFILE, as pipe() opens them. */
+        open_mode = (access_mode == O_RDONLY) ? MODE_OLDFILE : MODE_NEWFILE;
+    } else if (Strnicmp(path_name, "PIPE:", 5) == SAME && FLAG_IS_SET(open_flag, O_CREAT)) {
         open_mode = MODE_NEWFILE;
     }
 	else if (Strnicmp(path_name, "NIL:", 4) != SAME && (FLAG_IS_SET(open_flag, O_CREAT))) {
@@ -423,6 +454,15 @@ directory:
         SHOWMSG("open() called with Little Endian mode\n");
         D(("%ld\n", fd_slot_number));
         SET_FLAG(fd->fd_Flags, FDF_LITTLE_ENDIAN);
+    }
+
+    if (is_fifo) {
+        /* One end of a FIFO is a pipe end with no partner in this process
+           (fd_UserData stays 0). */
+        SET_FLAG(fd->fd_Flags, FDF_PIPE);
+
+        if (FLAG_IS_SET(open_flag, O_NONBLOCK))
+            SET_FLAG(fd->fd_Flags, FDF_NON_BLOCKING);
     }
 
     SET_FLAG(fd->fd_Flags, FDF_IN_USE);

@@ -85,6 +85,18 @@ stat(const char *path_name, struct stat *st) {
     if (file_lock == BZERO) {
         LONG error = IoErr();
 
+        /* A FIFO made by mkfifo(): a soft link to a PIPE: channel. */
+        if (error == ERROR_ACTION_NOT_KNOWN) {
+            char channel[64];
+
+            if (__fifo_channel(__clib4, path_name, channel, sizeof(channel))) {
+                __fifo_stat(st);
+
+                result = OK;
+                goto out;
+            }
+        }
+
         /* NIL: and handlers such as CON: cannot be locked, but exist. */
         if (__examine_device_name(path_name, error, &device_info)) {
             __convert_file_info_to_stat(NULL, &device_info, st);
