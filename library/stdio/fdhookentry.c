@@ -204,13 +204,15 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
 
                 /* select() took a byte from this pipe to tell data from
                  * end-of-file: it comes first, then whatever else the pipe
-                 * holds now, without waiting for more. */
-                if (fd->fd_HasHeldByte) {
+                 * holds now, without waiting for more. The byte is kept by
+                 * the descriptor dup()ed ones were made from, as is the
+                 * file position. */
+                if (position_owner(fd)->fd_HasHeldByte) {
                     int32 mode = 0;
                     LONG more;
 
-                    fam->fam_Data[0] = (char) fd->fd_HeldByte;
-                    fd->fd_HasHeldByte = FALSE;
+                    fam->fam_Data[0] = (char) position_owner(fd)->fd_HeldByte;
+                    position_owner(fd)->fd_HasHeldByte = FALSE;
                     result = 1;
 
                     if (fam->fam_Size > 1) {

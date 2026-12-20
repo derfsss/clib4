@@ -181,19 +181,25 @@ __fionread_bytes(struct fd *fd) {
     struct ExamineData *fib;
     int64_t size, position;
     int bytes = 0;
+    int held;
 
     if (fd == NULL || fd->fd_File == BZERO)
         return 0;
 
+    /* A byte select() took from a pipe to tell data from end-of-file is
+       still to be read: it is kept by the descriptor dup()ed ones were
+       made from. */
+    held = ((fd->fd_Original != NULL) ? fd->fd_Original : fd)->fd_HasHeldByte ? 1 : 0;
+
     fib = ExamineObjectTags(EX_FileHandleInput, fd->fd_File, TAG_DONE);
     if (fib == NULL)
-        return 0;
+        return held;
 
     size = (int64_t) fib->FileSize;
     FreeDosObject(DOS_EXAMINEDATA, fib);
 
     if (size <= 0)
-        return 0;
+        return held;
 
     if (FLAG_IS_SET(fd->fd_Flags, FDF_PIPE)) {
         /* A pipe is not seekable and has no position to subtract: what PIPE:
@@ -208,10 +214,10 @@ __fionread_bytes(struct fd *fd) {
     if (size > position) {
         int64_t avail = size - position;
 
-        bytes = (int) (avail > (int64_t) INT_MAX ? (int64_t) INT_MAX : avail);
+        bytes = (int) (avail > (int64_t) INT_MAX - held ? (int64_t) INT_MAX - held : avail);
     }
 
-    return bytes;
+    return bytes + held;
 }
 
 int
