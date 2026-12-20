@@ -534,6 +534,7 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
     int i;
 
     struct _clib4 *__clib4 = __CLIB4;
+    uint32_t signals_caught = __clib4->__signals_caught;
 
 #ifdef SHOW_DEBUG
     ENTER();
@@ -917,6 +918,14 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                  * is returned without an unnecessary 1-tick wait. */
                 Delay(1);
 
+                /* A signal caught meanwhile (^C included) ends the wait */
+                __check_abort_f(__clib4);
+                if (__clib4->__signals_caught != signals_caught) {
+                    __set_errno(EINTR);
+                    result = ERROR;
+                    break;
+                }
+
                 copy_fd_set(socket_read_fds, backup_socket_read_fds, num_socket_used);
                 copy_fd_set(socket_write_fds, backup_socket_write_fds, num_socket_used);
                 copy_fd_set(socket_except_fds, backup_socket_except_fds, num_socket_used);
@@ -1103,6 +1112,14 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
             /* Delay a tick to avoid busy-waiting. Placed at the end so that
              * data available on the first iteration is returned immediately. */
             Delay(1);
+
+            /* A signal caught meanwhile (^C included) ends the wait */
+            __check_abort_f(__clib4);
+            if (__clib4->__signals_caught != signals_caught) {
+                __set_errno(EINTR);
+                result = ERROR;
+                break;
+            }
 
             copy_fd_set(file_read_fds, backup_file_read_fds, num_file_used);
             copy_fd_set(file_write_fds, backup_file_write_fds, num_file_used);

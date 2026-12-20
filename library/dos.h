@@ -709,6 +709,11 @@ struct _clib4 {
      * any task's errno. Nothing reads it. Kept last so that no existing
      * field changes offset. */
     LONG __socket_errno_sink;
+
+    /* Counts the signals delivered to a handler of this program. A call
+     * that waits in a loop (a blocking pipe read or write) notes it before
+     * it waits and fails with EINTR when it has changed. */
+    volatile uint32_t __signals_caught;
 };
 
 #ifndef __getClib4

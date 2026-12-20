@@ -117,6 +117,7 @@ raise(int sig) {
                 if (*handler != NULL) {
                     SHOWMSG("Calling the handler");
                     (*handler)(sig);
+                    __clib4->__signals_caught++;
 
                     if (sig == SIGINT || sig == SIGTERM || sig == SIGKILL) {
                         __set_errno_r(__clib4, EINTR);
