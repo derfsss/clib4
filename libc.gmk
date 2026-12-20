@@ -176,6 +176,7 @@ C_POSIX := \
 	posix/getrusage.o \
 	posix/kill.o \
 	posix/raise.o \
+	posix/thread_signals.o \
 	posix/sigaction.o \
 	posix/sigaddset.o \
 	posix/sigblock.o \

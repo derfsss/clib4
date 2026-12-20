@@ -52,7 +52,12 @@ accept(int sockfd, struct sockaddr *cliaddr, socklen_t *addrlen) {
 
     /* Wait for the accept() to complete, then hook up the socket
        with a file descriptor. */
-    new_socket_fd = __accept(socket_fd, cliaddr, addrlen);
+    /* A signal sent to this thread with pthread_kill() that runs no handler
+       does not end the call (see __restart_after_thread_signals()). */
+    do {
+        __clear_signal_wake_f(__clib4);
+        new_socket_fd = __accept(socket_fd, cliaddr, addrlen);
+    } while (__restart_after_thread_signals(__clib4, new_socket_fd));
     if (new_socket_fd < 0) {
         SHOWMSG("could not accept connection");
         goto out;
@@ -129,6 +134,8 @@ out:
     __delete_mutex(lock);
 
     __check_abort_f(__clib4);
+
+    __check_thread_end_f(__clib4);
 
     RETURN(result);
     return (result);

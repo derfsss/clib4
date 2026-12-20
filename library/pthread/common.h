@@ -100,6 +100,10 @@ typedef struct {
 	int8_t cancel_signal;
 	uint32_t cancel_signal_mask;
 
+	/* Signals sent to this thread with pthread_kill() that have not run yet,
+	 * bit n for signal n (see __thread_take_signals_hook in dos.h). */
+	volatile uint32_t pending_signals;
+
 	/* Joiner support */
     struct MinNode join_node;     /* Node for Joiners list */
 	pthread_t join_thread_id;     /* Which thread is this one waiting to join? (0 = not waiting) */

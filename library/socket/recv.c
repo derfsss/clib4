@@ -34,11 +34,18 @@ recv(int sockfd, void *buff, size_t nbytes, int flags) {
     if (fd == NULL)
         goto out;
 
-    result = __recv(fd->fd_Socket, buff, (LONG) nbytes, flags);
+    /* A signal sent to this thread with pthread_kill() that runs no handler
+       does not end the call (see __restart_after_thread_signals()). */
+    do {
+        __clear_signal_wake_f(__clib4);
+        result = __recv(fd->fd_Socket, buff, (LONG) nbytes, flags);
+    } while (__restart_after_thread_signals(__clib4, result));
 
 out:
 
     __check_abort_f(__clib4);
+
+    __check_thread_end_f(__clib4);
 
     RETURN(result);
     return (result);
