@@ -58,10 +58,14 @@ map_poll_spec(struct pollfd *pArray, nfds_t n_fds, fd_set *pReadSet, fd_set *pWr
             FD_SET(pCur->fd, pExceptSet);
         }
 
-        /* Always set FDF_POLL so that select_signal knows this descriptor
+        /* Set FDF_POLL so that select_signal knows this descriptor
            is under poll control and does not call ExamineObjectTags on
-           something that is not a real file. */
-        SET_FLAG(fd->fd_Flags, FDF_POLL);
+           something that is not a real file. A pipe is left without it:
+           select() tells whether a pipe holds data or is at end-of-file,
+           and whether it has room for a write, and poll() must give the
+           same answer, not "ready" at once. */
+        if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_PIPE))
+            SET_FLAG(fd->fd_Flags, FDF_POLL);
 
         /* Use the file descriptor number (pCur->fd), not the BPTR fd_File. */
         if (pCur->fd >= STDIN_FILENO && pCur->fd <= STDERR_FILENO) {
