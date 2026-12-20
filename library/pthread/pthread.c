@@ -510,6 +510,18 @@ _pthread_cond_broadcast(pthread_cond_t *cond, BOOL onlyfirst) {
 // Store the previous value (before pthread runtime takes over)
 static ThreadInfo *old_tls = NULL;
 
+/* Takes and empties the set of signals pthread_kill() has sent the calling
+ * thread (struct _clib4's __thread_take_signals_hook). 0 for a task that is
+ * no thread of this program. */
+static uint32_t __pthread_take_signals(void) {
+    ThreadInfo *inf = GetCurrentThreadInfo();
+
+    if (inf == NULL)
+        return 0;
+
+    return __atomic_exchange_n(&inf->pending_signals, 0, __ATOMIC_ACQ_REL);
+}
+
 /* _exit() on a thread other than the main one (struct _clib4's
  * __thread_exit_hook). The main thread is woken with a break, from the
  * task this library recorded for it at its start, so the wake does not
@@ -615,6 +627,8 @@ int __pthread_init_func(void) {
     __CLIB4->__thread_exit_hook = __pthread_exit_from_exit;
     /* errno is per thread (dos.h) */
     __CLIB4->__thread_errno_hook = __pthread_errno_location;
+    /* pthread_kill(): the library takes the calling thread's signals here (dos.h). */
+    __CLIB4->__thread_take_signals_hook = __pthread_take_signals;
 
     return TRUE;
 }
@@ -716,6 +730,7 @@ void __pthread_exit_func(void) {
 
     /* Every thread has ended. */
     __CLIB4->__end_thread_at_exit = NULL;
+    __CLIB4->__thread_take_signals_hook = NULL;
 
 	MutexObtain(thread_sem);
 	inf = &threads[0];

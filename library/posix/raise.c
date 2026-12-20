@@ -18,11 +18,22 @@
 
 int
 raise(int sig) {
+    return __raise_r(__CLIB4, sig, TRUE, NULL);
+}
+
+/* raise() on the calling task. wake_main is FALSE for a signal sent to this
+ * thread alone (pthread_kill()): its handler must not make a blocking call
+ * of the main task fail. *handled, if given, is set to TRUE when a handler
+ * of the program ran. */
+int
+__raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled) {
     ENTER();
 
-    struct _clib4 *__clib4 = __CLIB4;
     int result = ERROR;
     SHOWVALUE(sig);
+
+    if (handled != NULL)
+        *handled = FALSE;
 
     /* This has to be a well-known and supported signal. 0 is a valid signal*/
     if (sig < 0 || sig > NSIG) {
@@ -119,10 +130,13 @@ raise(int sig) {
                     (*handler)(sig);
                     __clib4->__signals_caught++;
 
+                    if (handled != NULL)
+                        *handled = TRUE;
+
                     /* When the handler ran on another task, the main task
                        may be blocked in the TCP/IP stack: wake it so that
                        the call fails with EINTR (see __SIGNAL_WAKE). */
-                    if (__clib4->self != NULL && (struct Task *) __clib4->self != FindTask(NULL)) {
+                    if (wake_main && __clib4->self != NULL && (struct Task *) __clib4->self != FindTask(NULL)) {
                         __clib4->__signal_wake_pending = 1;
                         Signal((struct Task *) __clib4->self, __SIGNAL_WAKE);
                     }

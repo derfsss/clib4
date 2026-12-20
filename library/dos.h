@@ -730,6 +730,18 @@ struct _clib4 {
      * next blocking socket call of the main task. Kept last so that no
      * existing field changes offset. */
     volatile uint32_t __signal_wake_pending;
+
+    /* Signals sent to one thread with pthread_kill(). libpthread keeps a set
+     * of pending signals per thread (bit n for signal n) and sets this to a
+     * function that takes and empties the calling thread's set; NULL without
+     * libpthread. The sender sets the bit, then wakes the thread with
+     * __SIGNAL_WAKE; the library runs the signals on that thread where it
+     * waits (sleep(), nanosleep(), pause()) through
+     * __deliver_thread_signals(). __thread_signals_sent becomes non-zero at
+     * the first such signal, so that programs which never send one pay
+     * nothing. Kept last so that no existing field changes offset. */
+    uint32_t (*__thread_take_signals_hook)(void);
+    volatile uint32_t __thread_signals_sent;
 };
 
 #ifndef __getClib4

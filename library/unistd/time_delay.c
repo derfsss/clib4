@@ -53,12 +53,40 @@ __time_delay(ULONG timercmd, struct timeval *tv) {
     SHOWMSG("Send IO Request");
 	SendIO((struct IORequest *) timeRequest);
 
-    wait_mask = __clib4->_interrupting_alarm_signal | SIGBREAKF_CTRL_C | ( 1L << messagePort->mp_SigBit );
+    /* __SIGNAL_WAKE: a signal sent to this thread with pthread_kill() */
+    wait_mask = __clib4->_interrupting_alarm_signal | SIGBREAKF_CTRL_C | __SIGNAL_WAKE | ( 1L << messagePort->mp_SigBit );
 
     /* Wait for signals */
     SHOWMSG("Waiting for signal");
-    uint32 signals = Wait(wait_mask);
-    if (signals & SIGBREAKF_CTRL_C || signals & __clib4->_interrupting_alarm_signal) {
+    BOOL interrupted = FALSE;
+    uint32 signals;
+    for (;;) {
+        signals = Wait(wait_mask);
+        /* A handler that ran ends the sleep with EINTR. A wake with no
+           signal pending, or one that is ignored or blocked, does not. */
+        if ((signals & __SIGNAL_WAKE) != 0 && __deliver_thread_signals(__clib4))
+            interrupted = TRUE;
+        if (interrupted || (signals & ~__SIGNAL_WAKE) != 0)
+            break;
+    }
+    /* Leave a wake raise() sent the main task for its next blocking socket
+       call (__signal_wake_pending) as it was. */
+    if ((signals & __SIGNAL_WAKE) != 0 && __clib4->__signal_wake_pending &&
+        (struct Task *) __clib4->self == FindTask(NULL))
+        SetSignal(__SIGNAL_WAKE, __SIGNAL_WAKE);
+
+    if (interrupted) {
+        if (!CheckIO((struct IORequest *) timeRequest))
+            AbortIO((struct IORequest *) timeRequest);
+        WaitIO((struct IORequest *) timeRequest);
+        __set_errno_r(__clib4, EINTR);
+        result = EINTR;
+        /* Keep a break or an alarm that came with it for __check_abort_f()
+           and the next sleep. */
+        SetSignal(signals & (SIGBREAKF_CTRL_C | __clib4->_interrupting_alarm_signal),
+                  signals & (SIGBREAKF_CTRL_C | __clib4->_interrupting_alarm_signal));
+    }
+    else if (signals & SIGBREAKF_CTRL_C || signals & __clib4->_interrupting_alarm_signal) {
         if (!CheckIO((struct IORequest *) timeRequest)) {
 	        /* If request is incomplete... */
         	AbortIO((struct IORequest *) timeRequest);  /* break it */

@@ -58,8 +58,31 @@ pthread_kill(pthread_t thread, int sig) {
     if (sig == 0)
         return 0;
 
-    /* Send the signal as an AmigaOS signal bit to the target task */
-    Signal((struct Task *)inf->task, 1 << sig);
+    /* To the calling thread: the handler runs before pthread_kill() returns. */
+    if ((struct Task *) inf->task == FindTask(NULL)) {
+        raise(sig);
+        return 0;
+    }
+
+    /* To another thread: mark the signal pending in its set and wake it.
+     * The library runs it on that thread where it waits (see
+     * __thread_take_signals_hook in dos.h). thread_sem keeps the thread
+     * from ending between the check and the Signal(), as in
+     * pthread_cancel(). */
+    MutexObtain(thread_sem);
+
+    if (inf->task == NULL || inf->status == THREAD_STATE_IDLE ||
+        inf->status == THREAD_STATE_DESTRUCT ||
+        inf->status == THREAD_STATE_TERMINATED) {
+        MutexRelease(thread_sem);
+        return ESRCH;
+    }
+
+    __atomic_fetch_or(&inf->pending_signals, 1U << sig, __ATOMIC_ACQ_REL);
+    __CLIB4->__thread_signals_sent = 1;
+    Signal((struct Task *) inf->task, __SIGNAL_WAKE);
+
+    MutexRelease(thread_sem);
 
     return 0;
 }

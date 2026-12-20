@@ -173,6 +173,13 @@ __take_signal_wake_f(struct _clib4 *__clib4) {
 	return FALSE;
 }
 
+/* posix/raise.c */
+extern int __raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled);
+
+/* posix/thread_signals.c: runs the signals pthread_kill() has sent to the
+ * calling thread; TRUE if a handler of the program ran. */
+extern BOOL __deliver_thread_signals(struct _clib4 *__clib4);
+
 inline void
 __check_abort(void) {
     struct _clib4 *__clib4 = __CLIB4;
