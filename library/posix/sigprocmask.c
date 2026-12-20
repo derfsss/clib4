@@ -17,7 +17,11 @@ sigprocmask(int how, const sigset_t *set, sigset_t *oset) {
     SHOWPOINTER(set);
     SHOWPOINTER(oset);
 
-    if (how < SIG_BLOCK || how > SIG_SETMASK) {
+    /* The mask of the calling thread (see __current_sigmask_f()). */
+    sigset_t *mask = __current_sigmask_f(__clib4);
+
+    /* how is only looked at when there is a set to apply. */
+    if (set != NULL && (how < SIG_BLOCK || how > SIG_SETMASK)) {
         SHOWMSG("invalid operating mode");
 
         __set_errno_r(__clib4, EINVAL);
@@ -25,7 +29,7 @@ sigprocmask(int how, const sigset_t *set, sigset_t *oset) {
     }
 
     if (oset != NULL)
-        (*oset) = __clib4->__signals_blocked;
+        (*oset) = (*mask);
 
     if (set != NULL) {
         SHOWVALUE(*set);
@@ -35,21 +39,21 @@ sigprocmask(int how, const sigset_t *set, sigset_t *oset) {
 
                 SHOWMSG("SIG_BLOCK");
 
-                __clib4->__signals_blocked |= (*set);
+                (*mask) |= (*set);
                 break;
 
             case SIG_UNBLOCK:
 
                 SHOWMSG("SIG_UNBLOCK");
 
-                __clib4->__signals_blocked &= ~(*set);
+                (*mask) &= ~(*set);
                 break;
 
             case SIG_SETMASK:
 
                 SHOWMSG("SIG_SETMASK");
 
-                __clib4->__signals_blocked = (*set);
+                (*mask) = (*set);
                 break;
         }
     }

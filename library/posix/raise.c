@@ -50,7 +50,7 @@ __raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled) {
     }
 
     /* Can we deliver the signal? */
-    if ((FLAG_IS_CLEAR(__clib4->__signals_blocked, sigmask(sig)) && FLAG_IS_CLEAR(__clib4->local_signals_blocked, sigmask(sig))) || sig == SIGKILL) {
+    if ((FLAG_IS_CLEAR(*__current_sigmask_f(__clib4), sigmask(sig)) && FLAG_IS_CLEAR(__clib4->local_signals_blocked, sigmask(sig))) || sig == SIGKILL) {
         signal_handler_t handler;
 
         /* Which handler is installed for this signal? */
