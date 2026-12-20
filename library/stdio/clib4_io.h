@@ -127,6 +127,8 @@ struct _fd
 #define FDF_LITTLE_ENDIAN   (1UL<<22)   /* Read in Little endian mode */
 #define FDF_NO_CLOSE_BPTR	(1UL<<23)	/* Never close BPRT for this file */
 #define FDF_IS_RANDOM       (1UL<<25)   /* FD is the internal RANDOM: stream used by getrandom() */
+#define FDF_BEYOND_END      (1UL<<26)   /* lseek() put the position past the end of the
+                                           file; it is in fd_BeyondEnd (see fdhookentry.c) */
 
 /****************************************************************************/
 

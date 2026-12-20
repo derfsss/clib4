@@ -320,6 +320,8 @@ struct fd {
 	struct FileLockNode *		fd_LockNode;		/* Record locking: this file's node in
 													   the global lock list, as found when
 													   the lock was set; only a hint */
+	int64_t					fd_BeyondEnd;		/* With FDF_BEYOND_END: the file position
+													   lseek() set past the end of the file */
 };
 
 /****************************************************************************/
