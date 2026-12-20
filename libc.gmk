@@ -1047,6 +1047,11 @@ SHARED_LIB_STUBS := \
 C_LIB := \
 	c.lib_rev.o \
 	$(SHARED_LIB_STUBS) \
+	stdlib/strtol_l.o \
+	stdlib/strtold_l.o \
+	stdlib/strtoll_l.o \
+	stdlib/strtoul_l.o \
+	stdlib/strtoull_l.o \
 	ctype/ctype_.o \
 	math/fpu_control.o \
 	unistd/getopt.o \
