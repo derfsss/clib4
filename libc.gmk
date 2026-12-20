@@ -1054,6 +1054,7 @@ C_LIB := \
 	stdlib/strtoull_l.o \
 	ctype/ctype_.o \
 	math/fpu_control.o \
+	time/tzname.o \
 	unistd/getopt.o \
 	unistd/getopt_long.o \
 	math/fe_dfl_env.o \
