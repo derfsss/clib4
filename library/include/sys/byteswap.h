@@ -53,7 +53,7 @@ static __inline__ __CONST_FUNC uint32_t __swap24(uint32_t u32) {
 	uint_fast32_t result;
 	__asm__("\
 	rlwinm	%[result],%[u32],16,8,31\n\
-	rlwimi	%[result],%[u32],0,16,24\n\
+	rlwimi	%[result],%[u32],0,16,23\n\
 	":[result]"=&r"(result):[u32]"r"(u32));
 	return(result);
 }
