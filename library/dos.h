@@ -671,6 +671,12 @@ struct _clib4 {
      * structure that holds it must go away with the program. */
     struct tm __localtime_tm;
     struct tm __gmtime_tm;
+
+    /* This process' file mode creation mask (umask()), applied by open()
+     * and mkdir(). One per process: it used to be a library global, so one
+     * program's umask() changed every other program's. Kept last so that
+     * no existing field changes offset. */
+    mode_t __file_mode_mask;
 };
 
 #ifndef __getClib4

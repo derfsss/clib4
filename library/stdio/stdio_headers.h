@@ -320,6 +320,8 @@ struct fd {
 	struct FileLockNode *		fd_LockNode;		/* Record locking: this file's node in
 													   the global lock list, as found when
 													   the lock was set; only a hint */
+	mode_t						fd_CreateMode;		/* FDF_CREATED: the permissions the new
+													   file gets when it is closed */
 };
 
 /****************************************************************************/

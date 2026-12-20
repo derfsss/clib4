@@ -47,45 +47,12 @@ chmod(const char *path_name, mode_t mode) {
         }
     }
 
-    protection = 0;
-
-    if (FLAG_IS_SET(mode, S_IRUSR))
-        SET_FLAG(protection, EXDF_NO_READ);
-
-    if (FLAG_IS_SET(mode, S_IWUSR)) {
-        SET_FLAG(protection, EXDF_NO_WRITE);
-        SET_FLAG(protection, EXDF_NO_DELETE);
-    }
-
-    if (FLAG_IS_SET(mode, S_IXUSR))
-        SET_FLAG(protection, EXDF_NO_EXECUTE);
-
-    if (FLAG_IS_SET(mode, S_IRGRP))
-        SET_FLAG(protection, EXDF_GRP_READ);
-
-    if (FLAG_IS_SET(mode, S_IWGRP)) {
-        SET_FLAG(protection, EXDF_GRP_WRITE);
-        SET_FLAG(protection, EXDF_GRP_DELETE);
-    }
-
-    if (FLAG_IS_SET(mode, S_IXGRP))
-        SET_FLAG(protection, EXDF_GRP_EXECUTE);
-
-    if (FLAG_IS_SET(mode, S_IROTH))
-        SET_FLAG(protection, EXDF_OTR_READ);
-
-    if (FLAG_IS_SET(mode, S_IWOTH)) {
-        SET_FLAG(protection, EXDF_OTR_WRITE);
-        SET_FLAG(protection, EXDF_OTR_DELETE);
-    }
-
-    if (FLAG_IS_SET(mode, S_IXOTH))
-        SET_FLAG(protection, EXDF_OTR_EXECUTE);
+    protection = __convert_mode_to_protection(mode);
 
     SHOWSTRING(path_name);
     SHOWVALUE(protection);
 
-    status = SetProtection((STRPTR) path_name, (LONG)(protection ^ (EXDF_NO_READ | EXDF_NO_WRITE | EXDF_NO_EXECUTE | EXDF_NO_DELETE)));
+    status = SetProtection((STRPTR) path_name, (LONG) protection);
 
     if (status == DOSFALSE) {
         __set_errno_r(__clib4, __translate_io_error_to_errno(IoErr()));

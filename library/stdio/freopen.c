@@ -92,7 +92,8 @@ freopen(const char *filename, const char *mode, FILE *stream) {
         goto fail;
 
     /* Open the new file. */
-    file_descriptor = __open_r(__clib4, filename, open_mode);
+    /* A file fopen() creates gets mode 0666, less the umask (POSIX). */
+    file_descriptor = __open_r(__clib4, filename, open_mode, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH);
     if (file_descriptor < 0)
         goto fail;
 

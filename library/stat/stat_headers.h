@@ -17,7 +17,8 @@
 #include "stdlib_headers.h"
 #endif /* _STDLIB_HEADERS_H */
 
-extern mode_t __current_umask;
+/* stat/mode_to_protection.c: the AmigaDOS protection bits for a POSIX mode */
+extern ULONG __convert_mode_to_protection(mode_t mode);
 
 /****************************************************************************/
 
