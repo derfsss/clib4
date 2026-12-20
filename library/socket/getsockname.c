@@ -33,11 +33,10 @@ getsockname(int sockfd, struct sockaddr *name, socklen_t *namelen) {
     assert(FLAG_IS_SET(__clib4->__fd[sockfd]->fd_Flags, FDF_IN_USE));
     assert(FLAG_IS_SET(__clib4->__fd[sockfd]->fd_Flags, FDF_IS_SOCKET));
 
+    /* This sets EBADF or ENOTSOCK on failure, as POSIX has it. */
     fd = __get_file_descriptor_socket(__clib4, sockfd);
-    if (fd == NULL) {
-        __set_errno(EFAULT);
+    if (fd == NULL)
         goto out;
-    }
 
     result = __getsockname(fd->fd_Socket, name, namelen);
 
