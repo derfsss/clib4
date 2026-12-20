@@ -750,6 +750,11 @@ struct _clib4 {
      * kill(), ^C) are checked against. See __current_sigmask_f(). Kept last
      * so that no existing field changes offset. */
     int *(*__thread_sigmask_hook)(void);
+    /* This process' file mode creation mask (umask()), applied by open()
+     * and mkdir(). One per process: it used to be a library global, so one
+     * program's umask() changed every other program's. Kept last so that
+     * no existing field changes offset. */
+    mode_t __file_mode_mask;
 };
 
 #ifndef __getClib4

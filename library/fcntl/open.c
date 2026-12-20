@@ -15,8 +15,14 @@ open(const char *path_name, int open_flag, ... /* mode_t mode */) {
     struct _clib4 *__clib4 = __CLIB4;
     va_list ap;
     va_start(ap, open_flag);
-    return __open_r(__clib4, path_name, open_flag, va_arg(ap, int));
+    int mode;
+
+    /* The mode is only passed with O_CREAT; reading it otherwise is harmless
+       here, as __open_r() looks at it only then. */
+    mode = va_arg(ap, int);
     va_end(ap);
+
+    return __open_r(__clib4, path_name, open_flag, mode);
 }
 
 int
@@ -37,6 +43,19 @@ __open_r(struct _clib4 *__clib4, const char *path_name, int open_flag, ... /* mo
     int result = ERROR;
     int i;
     BOOL is_directory = FALSE;
+    mode_t create_mode = 0;
+
+    /* The permissions of a file that O_CREAT makes: the mode argument, less
+       this process' file mode creation mask (POSIX). They are set when the
+       file is closed, so that a read-only mode does not keep this descriptor
+       from writing. */
+    if (FLAG_IS_SET(open_flag, O_CREAT)) {
+        va_list ap;
+
+        va_start(ap, open_flag);
+        create_mode = (mode_t) va_arg(ap, int) & ~__clib4->__file_mode_mask & (S_IRWXU | S_IRWXG | S_IRWXO);
+        va_end(ap);
+    }
 
     ENTER();
 
@@ -366,8 +385,10 @@ directory:
                 break;
         }
 
-        if (create_new_file && is_file_system)
+        if (create_new_file && is_file_system) {
             SET_FLAG(fd->fd_Flags, FDF_CREATED);
+            fd->fd_CreateMode = create_mode;
+        }
     }
     if (FLAG_IS_SET(open_flag, O_LITTLE_ENDIAN)) {
         SHOWMSG("open() called with Little Endian mode\n");

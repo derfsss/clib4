@@ -366,6 +366,7 @@ C_STAT := \
 	stat/lstat.o \
 	stat/lock.o \
 	stat/mkdir.o \
+	stat/mode_to_protection.o \
 	stat/rmdir.o \
 	stat/stat.o \
 	stat/umask.o \

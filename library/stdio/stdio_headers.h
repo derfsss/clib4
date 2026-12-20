@@ -340,6 +340,8 @@ struct fd {
 													   select(); the next read returns it
 													   first */
 	UBYTE						fd_HeldByte;
+	mode_t						fd_CreateMode;		/* FDF_CREATED: the permissions the new
+													   file gets when it is closed */
 };
 
 /****************************************************************************/

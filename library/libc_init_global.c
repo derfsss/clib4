@@ -81,6 +81,8 @@ reent_init(struct _clib4 *__clib4, const BOOL fallback) {
         .__check_abort_enabled = FALSE,
         .__exit_jmp_buf_valid = FALSE,
         .__break_signal_mask = SIGBREAKF_CTRL_C,
+        /* The usual default file mode creation mask */
+        .__file_mode_mask = S_IWGRP | S_IWOTH,
         ._errno = 0,
         .__shell_escape_character = '*',
         .__cache_line_size = 32,

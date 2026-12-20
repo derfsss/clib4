@@ -541,7 +541,8 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
                             FLAG_IS_CLEAR(fd->fd_Flags, FDF_PIPE)) {
                             BPTR old_dir;
                             old_dir = SetCurrentDir(parent_dir);
-                            SetProtection(fib->Name, 0);
+                            /* The mode open() was given, less the umask */
+                            SetProtection(fib->Name, (LONG) __convert_mode_to_protection(fd->fd_CreateMode));
                             SetCurrentDir(old_dir);
                         }
 

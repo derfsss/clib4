@@ -73,7 +73,8 @@ fopen(const char *filename, const char *mode) {
     }
 
     /* Open the file to get an fd */
-    file_descriptor = __open_r(__clib4, filename, open_mode);
+    /* A file fopen() creates gets mode 0666, less the umask (POSIX). */
+    file_descriptor = __open_r(__clib4, filename, open_mode, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH);
     if (file_descriptor < 0) {
         SHOWMSG("couldn't open the file");
         /* Release the FILE slot */

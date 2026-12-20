@@ -32,6 +32,9 @@ struct fd;
 
 void __close_all_files(struct _clib4 *__clib4);
 extern int __translate_io_error_to_errno(LONG io_error);
+
+/* stat/mode_to_protection.c */
+extern ULONG __convert_mode_to_protection(mode_t mode);
 extern int __translate_access_io_error_to_errno(LONG io_error);
 extern LONG __delete_object(CONST_STRPTR name);
 extern LONG __rename_object(CONST_STRPTR old_name, CONST_STRPTR new_name);
