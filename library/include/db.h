@@ -172,9 +172,7 @@ typedef struct {
 
 __BEGIN_DECLS
 
-#if __BSD_VISIBLE
 DB *dbopen(const char *, int, int, DBTYPE, const void *);
-#endif
 
 #ifdef __DBINTERFACE_PRIVATE
 DB	*__bt_open(const char *, int, int, const BTREEINFO *, int);

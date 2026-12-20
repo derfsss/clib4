@@ -35,7 +35,7 @@ datum dbm_firstkey(DBM *);
 datum dbm_nextkey(DBM *);
 DBM	*dbm_open(const char *, int, int);
 int	 dbm_store(DBM *, datum, datum, int);
-#if __BSD_VISIBLE
+#ifdef __USE_MISC
 int dbm_dirfno(DBM *);
 #endif
 __END_DECLS
