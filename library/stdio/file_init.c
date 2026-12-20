@@ -214,13 +214,22 @@ BOOL stdio_file_init(void) {
 				 * Input()/Output()/ErrorOutput(). Mark them FDF_PIPE so they
 				 * take the PIPE: read/write paths: on PIPE: Read() returns -1
 				 * while no data is queued yet, which the generic path would
-				 * report as an error (with a stale IoErr(), usually ENOENT). */
+				 * report as an error (with a stale IoErr(), usually ENOENT).
+				 * DevNameFromFH() fails on a PIPE: handle, so the handle's
+				 * own type is asked too. */
 				TEXT devname[32] = {0};
 				if (DevNameFromFH(default_file, devname, sizeof(devname), DN_DEVICEONLY) &&
 					(devname[0] | 0x20) == 'p' && (devname[1] | 0x20) == 'i' &&
 					(devname[2] | 0x20) == 'p' && (devname[3] | 0x20) == 'e' &&
 					(devname[4] == ':' || devname[4] == '\0')) {
 					SET_FLAG(fd_flags, FDF_PIPE);
+				} else {
+					struct ExamineData *exd = ExamineObjectTags(EX_FileHandleInput, default_file, TAG_DONE);
+					if (exd != NULL) {
+						if (EXD_IS_PIPE(exd))
+							SET_FLAG(fd_flags, FDF_PIPE);
+						FreeDosObject(DOS_EXAMINEDATA, exd);
+					}
 				}
 			}
 		}
