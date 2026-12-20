@@ -178,6 +178,7 @@ C_POSIX := \
 	posix/raise.o \
 	posix/thread_signals.o \
 	posix/sigaction.o \
+	posix/siginterrupt.o \
 	posix/sigaddset.o \
 	posix/sigblock.o \
     posix/sigdelset.o \
