@@ -105,29 +105,23 @@ resume_position(struct _clib4 *__clib4, struct fd *fd, BPTR file, BOOL grow) {
     int64_t target = owner->fd_BeyondEnd;
     int64_t size;
 
-    /* The file may have grown since (another descriptor, another program). */
-    if (ChangeFilePosition(file, target, OFFSET_BEGINNING) == CHANGE_FILE_ERROR) {
+    /* The file may have grown since (another descriptor, another program).
+       The size decides, not ChangeFilePosition(): some handlers accept a
+       position past the end and then leave stale data in the gap. */
+    size = GetFileSize(file);
+    if (size == GETPOSITION_ERROR)
+        return -1;
+
+    if (size < target) {
         if (NOT grow)
             return 0;
 
-        size = GetFileSize(file);
-        if (size == GETPOSITION_ERROR)
-            return -1;
-
-        /* __grow_file_size() writes at the end of the file. */
-        while (size < target) {
-            int64_t missing = target - size;
-            int chunk = (missing > 0x40000000) ? 0x40000000 : (int) missing;
-
-            if (__grow_file_size(__clib4, fd, chunk) < 0)
-                return -1;
-
-            size += chunk;
-        }
-
-        if (ChangeFilePosition(file, target, OFFSET_BEGINNING) == CHANGE_FILE_ERROR)
+        if (__extend_file_with_zeros(__clib4, fd, target) < 0)
             return -1;
     }
+
+    if (ChangeFilePosition(file, target, OFFSET_BEGINNING) == CHANGE_FILE_ERROR)
+        return -1;
 
     CLEAR_FLAG(owner->fd_Flags, FDF_BEYOND_END);
     fd->fd_Position = target;

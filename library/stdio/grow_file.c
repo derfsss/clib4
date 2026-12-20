@@ -112,3 +112,29 @@ out:
 
     return (result);
 }
+
+/* Makes the file 'length' bytes long by writing zeros at its end; nothing
+   happens if it is that long already. POSIX wants the part of a file between
+   its old end and data written past it, or the part ftruncate() adds, to
+   read as zeros. AmigaDOS does not promise that for ChangeFileSize() or for
+   a position set past the end: SFS, for one, leaves there whatever its new
+   blocks held. Moves the file position. Returns 0, or -1 with IoErr() set. */
+int
+__extend_file_with_zeros(struct _clib4 *__clib4, struct fd *fd, int64_t length) {
+    int64_t size = GetFileSize(fd->fd_File);
+
+    if (size == GETPOSITION_ERROR)
+        return -1;
+
+    while (size < length) {
+        int64_t missing = length - size;
+        int chunk = (missing > 0x40000000) ? 0x40000000 : (int) missing;
+
+        if (__grow_file_size(__clib4, fd, chunk) < 0)
+            return -1;
+
+        size += chunk;
+    }
+
+    return 0;
+}
