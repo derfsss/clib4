@@ -443,6 +443,69 @@ get_num_descriptors_used(struct _clib4 *__clib4, int num_fds, int *num_socket_us
     (*num_file_used_ptr) = num_file_used;
 }
 
+/* How many more bytes the pipe this pipe() write end belongs to can take;
+ * -1 if that cannot be found out. A PIPE: handle tells how much the pipe
+ * holds only on its read end, so this needs a read end of the same pipe
+ * (the same PIPE: name) open in this process. Without one (the reader is
+ * another process, say) the caller keeps its old answer. */
+static int64
+pipe_output_room(struct _clib4 *__clib4, struct fd *fd) {
+#ifdef USE_TEMPFILES
+    /* Pipes are files in T: here, which hold no limit */
+    (void) __clib4;
+    (void) fd;
+    return -1;
+#else
+    struct ExamineData *wfib;
+    int64 room = -1;
+    BPTR file;
+    int i;
+
+    file = __resolve_fd_file(fd);
+    if (file == BZERO)
+        return -1;
+
+    wfib = ExamineObjectTags(EX_FileHandleInput, file, TAG_DONE);
+    if (wfib == NULL)
+        return -1;
+
+    __stdio_lock(__clib4);
+
+    for (i = 0; i < __clib4->__num_fd; i++) {
+        struct fd *other = __clib4->__fd[i];
+        struct ExamineData *rfib;
+        BPTR other_file;
+
+        if (other == NULL || FLAG_IS_CLEAR(other->fd_Flags, FDF_IN_USE))
+            continue;
+        if (FLAG_IS_CLEAR(other->fd_Flags, FDF_PIPE) || FLAG_IS_CLEAR(other->fd_Flags, FDF_READ) || FLAG_IS_SET(other->fd_Flags, FDF_WRITE))
+            continue;
+
+        other_file = __resolve_fd_file(other);
+        if (other_file == BZERO)
+            continue;
+
+        rfib = ExamineObjectTags(EX_FileHandleInput, other_file, TAG_DONE);
+        if (rfib == NULL)
+            continue;
+
+        if (strcmp(rfib->Name, wfib->Name) == 0)
+            room = (rfib->FileSize < PIPE_CAPACITY) ? PIPE_CAPACITY - rfib->FileSize : 0;
+
+        FreeDosObject(DOS_EXAMINEDATA, rfib);
+
+        if (room >= 0)
+            break;
+    }
+
+    __stdio_unlock(__clib4);
+
+    FreeDosObject(DOS_EXAMINEDATA, wfib);
+
+    return room;
+#endif
+}
+
 int
 __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, struct timeval *timeout, ULONG *signal_mask_ptr) {
     fd_set *backup_socket_read_fds = NULL;
@@ -790,15 +853,26 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                         }
 
                         if (file_write_fds != NULL && FD_ISSET(i, file_write_fds)) {
+                            int64 room = (FLAG_IS_SET(fd->fd_Flags, FDF_PIPE) && FLAG_IS_SET(fd->fd_Flags, FDF_WRITE)) ?
+                                         pipe_output_room(__clib4, fd) : -1;
+
+                            /* A pipe made by pipe(), with its read end here: writable
+                             * while PIPE_BUF bytes still fit. */
+                            if (room >= 0) {
+                                if (room >= PIPE_BUF)
+                                    got_output = TRUE;
+                            }
                             /* If this is a writable stream, assume that we can
                              * write to it. ZZZ AmigaDOS needs a method to check
                              * if the write will block.
                              */
-                            if (FLAG_IS_SET(fd->fd_Flags, FDF_WRITE)) {
-                                got_output = TRUE;
-                            }
-                            if (FLAG_IS_SET(fd->fd_Flags, FDF_POLL)) {
-                                got_output = TRUE;
+                            else {
+                                if (FLAG_IS_SET(fd->fd_Flags, FDF_WRITE)) {
+                                    got_output = TRUE;
+                                }
+                                if (FLAG_IS_SET(fd->fd_Flags, FDF_POLL)) {
+                                    got_output = TRUE;
+                                }
                             }
                         }
                     }
@@ -976,8 +1050,13 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
 
                     if (file_write_fds != NULL && FD_ISSET(i, file_write_fds)) {
                         if (FLAG_IS_SET(fd->fd_Flags, FDF_WRITE)) {
+                            int64 room = FLAG_IS_SET(fd->fd_Flags, FDF_PIPE) ? pipe_output_room(__clib4, fd) : -1;
+
                             assert(FLAG_IS_CLEAR(fd->fd_Flags, FDF_IS_SOCKET));
-                            got_output = TRUE;
+                            /* A pipe made by pipe(), with its read end here: writable
+                             * while PIPE_BUF bytes still fit (as in the loop above) */
+                            if (room < 0 || room >= PIPE_BUF)
+                                got_output = TRUE;
                         }
                     }
                 }
