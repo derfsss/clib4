@@ -18,13 +18,13 @@ socketpair(int domain, int type, int protocol, int socks[2])
     int listener;
     socklen_t addrlen = sizeof(a.inaddr);
     int reuse = 1;
+    /* SOCK_NONBLOCK and SOCK_CLOEXEC apply to both ends. They are set once
+       the pair is connected, so that the connect() below can block. */
+    int type_flags = type & (SOCK_NONBLOCK | SOCK_CLOEXEC);
     (void)domain;
-    (void)type;
     (void)protocol;
 
     ENTER();
-
-    __set_errno(0);
 
     if (socks == 0) {
         __set_errno(EINVAL);
@@ -68,6 +68,17 @@ socketpair(int domain, int type, int protocol, int socks[2])
             int nodelay = 1;
             setsockopt(socks[0], IPPROTO_TCP, TCP_NODELAY, (char *)&nodelay, sizeof(nodelay));
             setsockopt(socks[1], IPPROTO_TCP, TCP_NODELAY, (char *)&nodelay, sizeof(nodelay));
+        }
+
+        if (type_flags & SOCK_CLOEXEC) {
+            if (fcntl(socks[0], F_SETFD, FD_CLOEXEC) == -1 || fcntl(socks[1], F_SETFD, FD_CLOEXEC) == -1)
+                break;
+        }
+
+        if (type_flags & SOCK_NONBLOCK) {
+            if (fcntl(socks[0], F_SETFL, fcntl(socks[0], F_GETFL) | O_NONBLOCK) == -1 ||
+                fcntl(socks[1], F_SETFL, fcntl(socks[1], F_GETFL) | O_NONBLOCK) == -1)
+                break;
         }
 
         close(listener);

@@ -36,13 +36,10 @@ socket(int domain, int type, int protocol) {
      * O_NONBLOCK, (1<<6), so socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0)
      * arrived as type 65 and simply failed.  Strip the bit, remember it, and
      * apply it below once the descriptor exists.
-     *
-     * SOCK_CLOEXEC is #defined to 0 in <sys/socket.h> here, so it cannot be
-     * distinguished yet; giving it a real value is a header change to make
-     * separately.
+     * SOCK_CLOEXEC is handled the same way: the descriptor gets FD_CLOEXEC.
      */
-    type_flags = type & SOCK_NONBLOCK;
-    type &= ~SOCK_NONBLOCK;
+    type_flags = type & (SOCK_NONBLOCK | SOCK_CLOEXEC);
+    type &= ~(SOCK_NONBLOCK | SOCK_CLOEXEC);
 
     __stdio_lock(__clib4);
 
@@ -100,6 +97,9 @@ socket(int domain, int type, int protocol) {
         }
         SET_FLAG(fd->fd_Flags, FDF_NON_BLOCKING);
     }
+
+    if (type_flags & SOCK_CLOEXEC)
+        SET_FLAG(fd->fd_Flags, FDF_CLOEXEC);
 
     result = fd_slot_number;
 
