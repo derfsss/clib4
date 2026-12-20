@@ -342,6 +342,8 @@ struct fd {
 	UBYTE						fd_HeldByte;
 	mode_t						fd_CreateMode;		/* FDF_CREATED: the permissions the new
 													   file gets when it is closed */
+	int64_t					fd_BeyondEnd;		/* With FDF_BEYOND_END: the file position
+													   lseek() set past the end of the file */
 };
 
 /****************************************************************************/

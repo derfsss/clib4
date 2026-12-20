@@ -80,8 +80,62 @@ write_blocking_pipe(struct _clib4 *__clib4, BPTR file, const char *data, LONG si
     return done;
 }
 
+/* dup()ed descriptors share the file handle, and with it the file position;
+   the descriptor they were made from holds the state they share. */
+static struct fd *
+position_owner(struct fd *fd) {
+    return (fd->fd_Original != NULL) ? fd->fd_Original : fd;
+}
+
+/*
+ * POSIX lseek() may set the file position past the end of the file, and the
+ * file keeps its size until data is written there; a read from there finds
+ * end-of-file. AmigaDOS cannot place a file handle past the end, so such a
+ * position is kept in the descriptor (FDF_BEYOND_END, fd_BeyondEnd) while
+ * the handle waits at the end of the file.
+ *
+ * Moves the handle to that position, first filling the gap with zero bytes
+ * if 'grow' is set. Returns 1 once the handle is there (nothing is pending
+ * any more), 0 if the file is still too short and 'grow' is not set, or -1
+ * with IoErr() set.
+ */
+static int
+resume_position(struct _clib4 *__clib4, struct fd *fd, BPTR file, BOOL grow) {
+    struct fd *owner = position_owner(fd);
+    int64_t target = owner->fd_BeyondEnd;
+    int64_t size;
+
+    /* The file may have grown since (another descriptor, another program). */
+    if (ChangeFilePosition(file, target, OFFSET_BEGINNING) == CHANGE_FILE_ERROR) {
+        if (NOT grow)
+            return 0;
+
+        size = GetFileSize(file);
+        if (size == GETPOSITION_ERROR)
+            return -1;
+
+        /* __grow_file_size() writes at the end of the file. */
+        while (size < target) {
+            int64_t missing = target - size;
+            int chunk = (missing > 0x40000000) ? 0x40000000 : (int) missing;
+
+            if (__grow_file_size(__clib4, fd, chunk) < 0)
+                return -1;
+
+            size += chunk;
+        }
+
+        if (ChangeFilePosition(file, target, OFFSET_BEGINNING) == CHANGE_FILE_ERROR)
+            return -1;
+    }
+
+    CLEAR_FLAG(owner->fd_Flags, FDF_BEYOND_END);
+    fd->fd_Position = target;
+
+    return 1;
+}
+
 int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_action_message *fam) {
-    struct ExamineData *exd = NULL;
     BOOL fib_is_valid = FALSE;
     struct FileHandle *fh;
     int64_t current_position = 0;
@@ -130,6 +184,22 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
 
             if (!FLAG_IS_SET(fd->fd_Flags, FDF_IS_DIRECTORY) && !FLAG_IS_SET(fd->fd_Flags, FDF_PATH_ONLY)) {
                 D(("read %ld bytes from position %ld to 0x%08lx", fam->fam_Size, GetFilePosition(file), fam->fam_Data));
+
+                /* Positioned past the end by lseek(): end-of-file, unless
+                   the file has grown that far since. */
+                if (FLAG_IS_SET(position_owner(fd)->fd_Flags, FDF_BEYOND_END)) {
+                    int status = resume_position(__clib4, fd, file, FALSE);
+
+                    if (status < 0) {
+                        fam->fam_Error = __translate_io_error_to_errno(IoErr());
+                        goto out;
+                    }
+
+                    if (status == 0) {
+                        result = 0;
+                        goto out;
+                    }
+                }
 
                 if (FLAG_IS_SET(fd->fd_Flags, FDF_STDIN_READ_MARK)) {
                     CLEAR_FLAG(fd->fd_Flags, FDF_STDIN_READ_MARK);
@@ -288,6 +358,18 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
             assert(fam->fam_Size > 0);
 
             if (!FLAG_IS_SET(fd->fd_Flags, FDF_IS_DIRECTORY) && !FLAG_IS_SET(fd->fd_Flags, FDF_PATH_ONLY)) {
+                /* Positioned past the end by lseek(): the gap reads back as
+                   zero bytes (POSIX), so fill it before writing. O_APPEND
+                   writes at the end whatever the position. */
+                if (FLAG_IS_SET(position_owner(fd)->fd_Flags, FDF_BEYOND_END)) {
+                    if (FLAG_IS_SET(fd->fd_Flags, FDF_APPEND)) {
+                        CLEAR_FLAG(position_owner(fd)->fd_Flags, FDF_BEYOND_END);
+                    } else if (resume_position(__clib4, fd, file, TRUE) < 0) {
+                        fam->fam_Error = __translate_io_error_to_errno(IoErr());
+                        goto out;
+                    }
+                }
+
                 if (FLAG_IS_SET(fd->fd_Flags, FDF_APPEND)) {
                     SHOWMSG("appending data");
 
@@ -622,7 +704,9 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
                 else
                     new_mode = OFFSET_END;
 
-                if (FLAG_IS_SET(fd->fd_Flags, FDF_CACHE_POSITION)) {
+                if (FLAG_IS_SET(position_owner(fd)->fd_Flags, FDF_BEYOND_END)) {
+                    current_position = position_owner(fd)->fd_BeyondEnd;
+                } else if (FLAG_IS_SET(fd->fd_Flags, FDF_CACHE_POSITION)) {
                     current_position = fd->fd_Position;
                 } else {
                     int64_t position;
@@ -664,44 +748,46 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
                 /* if new_position is < 0. Force it to 0 */
                 if (new_position < 0) {
                     ChangeFilePosition(file, 0, OFFSET_BEGINNING);
+                    CLEAR_FLAG(position_owner(fd)->fd_Flags, FDF_BEYOND_END);
                     fd->fd_Position = new_position = 0;
                 } else if (new_position != current_position) {
-                    int64_t position = ChangeFilePosition(file, fam->fam_Offset, new_mode);
+                    int64_t position;
+
+                    /* The handle may be waiting at the end for a position
+                       past it, so move it by the absolute position. */
+                    if (new_mode == OFFSET_END && NOT fib_is_valid)
+                        position = ChangeFilePosition(file, fam->fam_Offset, OFFSET_END);
+                    else
+                        position = ChangeFilePosition(file, new_position, OFFSET_BEGINNING);
 
                     /* Same as above: verify that what we got out of
                            Seek() is really an error and not a valid
                            file position. */
                     if (position == CHANGE_FILE_ERROR) {
-                        fam->fam_Error = __translate_io_error_to_errno(IoErr());
+                        LONG error = IoErr();
 
-                        if (__clib4->__unix_path_semantics) {
-                            /* Check if this operation failed because the file is shorter than
-                                   the new file position. First, we need to find out if the file
-                                   is really shorter than required. If not, then it must have
-                                   been a different error. */
-                            exd = ExamineObjectTags(EX_FileHandleInput, file, TAG_DONE);
-                            if ((NOT fib_is_valid && exd == NULL) || (exd == NULL) ||
-                                (new_position <= (int64_t) exd->FileSize))
-                                goto out;
-
-                            /* Don't extend if the file is opened read-only */
-                            if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_WRITE)) {
-                                fam->fam_Error = EPERM;
-                                goto out;
-                            }
-
-                            /* Now try to make that file larger. */
-                            if (__grow_file_size(__clib4, fd, new_position - (int64_t) exd->FileSize) < 0) {
-                                fam->fam_Error = __translate_io_error_to_errno(IoErr());
-                                FreeDosObject(DOS_EXAMINEDATA, exd);
-                                goto out;
-                            }
-                            fam->fam_Error = OK;
-                            FreeDosObject(DOS_EXAMINEDATA, exd);
-                        } else {
+                        /* AmigaDOS cannot place a file handle past the end
+                           of the file. POSIX lseek() allows it, and the file
+                           keeps its size until data is written there: keep
+                           the position here and leave the handle at the
+                           end (see resume_position()). Any other failure is
+                           an error. */
+                        file_size = GetFileSize(file);
+                        if (file_size == GETPOSITION_ERROR || new_position <= file_size) {
+                            fam->fam_Error = __translate_io_error_to_errno(error);
                             goto out;
                         }
+
+                        if (ChangeFilePosition(file, 0, OFFSET_END) == CHANGE_FILE_ERROR) {
+                            fam->fam_Error = __translate_io_error_to_errno(IoErr());
+                            goto out;
+                        }
+
+                        SET_FLAG(position_owner(fd)->fd_Flags, FDF_BEYOND_END);
+                        position_owner(fd)->fd_BeyondEnd = new_position;
                     } else {
+                        CLEAR_FLAG(position_owner(fd)->fd_Flags, FDF_BEYOND_END);
+
                         new_position = GetFilePosition(file);
                         if (new_position == GETPOSITION_ERROR) {
                             fam->fam_Error = __translate_io_error_to_errno(IoErr());

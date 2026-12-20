@@ -88,7 +88,17 @@ pread(int fd_num, void *buf, size_t n, off_t off) {
     fd->fd_Position = off;
 
     /* Use clib4's read() which goes through the optimized fdhookentry */
+    /* An lseek() past the end of the file is kept in the descriptor
+       (FDF_BEYOND_END) and read()/write() would go there first: it does
+       not apply to this call, and it is restored afterwards. */
+    struct fd *owner = (fd->fd_Original != NULL) ? fd->fd_Original : fd;
+    BOOL had_beyond_end = FLAG_IS_SET(owner->fd_Flags, FDF_BEYOND_END);
+    CLEAR_FLAG(owner->fd_Flags, FDF_BEYOND_END);
+
     num_read = read(fd_num, buf, n);
+
+    if (had_beyond_end)
+        SET_FLAG(owner->fd_Flags, FDF_BEYOND_END);
 
     /* Restore the original file position */
     ChangeFilePosition(file, saved_pos, OFFSET_BEGINNING);
