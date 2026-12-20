@@ -454,6 +454,8 @@ int execve(const char *path, char *const argv[], char *const envp[]) {
     BOOL success = FALSE;
     BOOL clean_up_env = FALSE;
     BPTR old_dir;
+    struct Process *me = (struct Process *) FindTask(NULL);
+    uint32 old_uid;
 
     /* We begin by trying to find the command to execute */
     if (find_command((char *) path, &pi) != 0)
@@ -557,9 +559,21 @@ int execve(const char *path, char *const argv[], char *const envp[]) {
     /* Reset the break signal before the program starts */
     SetSignal(0, SIGBREAKF_CTRL_C);
 
+    /* Write out what this program has buffered, so that it comes before
+       the output of the command. */
+    __flush_all_files(__CLIB4, -1);
+
+    /* The command runs in this process but is a program of its own: if it
+       uses clib4, it must get its own context, not this program's. Hide
+       this program's context from libOpen() while the command runs. */
+    old_uid = me->pr_UID;
+    me->pr_UID = 0;
+
     /* Now try to run the program with the accumulated parameters */
     result = RunCommand((pi->resident_command != NULL) ? pi->resident_command->seg_Seg : pi->segment_list,
                         Cli()->cli_DefaultStack * sizeof(LONG), arg_string, arg_string_len);
+
+    me->pr_UID = old_uid;
 
     /* Restore the home directory */
     SetProgramDir(old_dir);

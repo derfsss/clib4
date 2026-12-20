@@ -8,13 +8,11 @@
 
 /****************************************************************************/
 
-/* This is a stub which you may need to override with your own implementation.
-   It is supposed to perform any cleanup duties for the currently running
-   program and then return control to the shell. However, it is perfectly
-   safe not to call exit() here and merely return immediately. In this case
-   the execve() function will simply return to the caller of the function. */
+/* Called by execve() once the command has run: the calling program ends
+   with the command's return code. Its image has been replaced, so its
+   atexit() handlers do not run (POSIX execve(), _exit()). */
 void
 __execve_exit(int return_code)
 {
-	exit(return_code);
+	_exit(return_code);
 }
