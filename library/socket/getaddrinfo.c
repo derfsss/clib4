@@ -66,14 +66,20 @@ getaddrinfo(const char *nodename, const char *servname, const struct addrinfo *h
         /* FIXME: Support other socktype. */
         return EAI_SOCKTYPE; /* FIXME: Better return code? */
 
+    /* POSIX: hints may be NULL; with no host the address is the wildcard
+       address for AI_PASSIVE (to bind to) and the loopback address
+       otherwise (to connect to); host and service cannot both be absent. */
     if (!nodename) {
-        if (!(hints->ai_flags & AI_PASSIVE))
+        int flags = (hints != NULL) ? hints->ai_flags : 0;
+        int want_v6 = (hints != NULL && hints->ai_family == AF_INET6 && !(flags & AI_ADDRCONFIG));
+
+        if (!servname)
             return EAI_NONAME;
 
-        if (hints->ai_flags & AI_ADDRCONFIG)
-            nodename = "0.0.0.0";
+        if (flags & AI_PASSIVE)
+            nodename = want_v6 ? "::" : "0.0.0.0";
         else
-            nodename = (hints->ai_family == AF_INET6) ? "::" : "0.0.0.0";
+            nodename = want_v6 ? "::1" : "127.0.0.1";
     }
 
     if (servname) {
