@@ -1050,6 +1050,7 @@ C_LIB := \
 	ctype/ctype_.o \
 	unistd/getopt.o \
 	unistd/getopt_long.o \
+	math/fe_dfl_env.o \
 	socket/in6addr_any.o \
 	socket/in6addr_loopback.o
 

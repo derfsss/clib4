@@ -24,14 +24,10 @@ extern inline int feupdateenv(const fenv_t *__envp);
 extern inline int feenableexcept(int __mask);
 extern inline int fedisableexcept(int __mask);
 
-#ifndef __SPE__
-const fenv_t __fe_dfl_env = 0x00000000;
-#else
+#ifdef __SPE__
 #include <sys/spr.h>
 #define	PMAX	0x7f7fffff
 #define	PMIN	0x00800000
-
-const fenv_t __fe_dfl_env = SPEFSCR_DFLT;
 
 int
 feraiseexcept(int __excepts) {
