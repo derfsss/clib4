@@ -591,6 +591,16 @@ struct Clib4Library *libOpen(struct LibraryManagerInterface *Self, uint32 versio
          * a second time.  We must NOT create a new context — that would overwrite pr_UID,
          * orphan the original _clib4 (with its initialised stdio buffers), and cause a
          * crash the next time the main programme calls printf/puts/etc.
+         *
+         * The context is reused only by the process it belongs to. Any other
+         * process whose pr_UID points at a context gets a new one here: a
+         * child started with NP_Child TRUE inherits its parent's pr_UID and
+         * needs its own context. A pthread is such a process too, and
+         * libOpen() cannot tell it apart, so a thread must not open
+         * clib4.library itself. It uses its program's context through the
+         * program's own open; an OpenLibrary() from the thread would give
+         * the thread a separate context, and its CloseLibrary() would leave
+         * the thread on the library's shared fallback context.
          */
         struct Process *_me = (struct Process *) IExec->FindTask(NULL);
         if (_me->pr_Task.tc_Node.ln_Type == NT_PROCESS && _me->pr_UID != 0) {
