@@ -1400,6 +1400,7 @@ struct Clib4IFace {
     int (* dup3) (int file_descriptor1, int file_descriptor2, int flags);                                                                             /* 4536 */
     int (* siginterrupt) (int sig, int flag);                                                                                                        /* 4540 */
     int (* mkfifo) (const char *path_name, mode_t mode);                                                                                             /* 4544 */
+    int (* accept4) (int sockfd, struct sockaddr *cliaddr, socklen_t *addrlen, int flags);                                                           /* 4548 */
 };
 
 #ifdef __PIC__
