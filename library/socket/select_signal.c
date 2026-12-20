@@ -514,35 +514,40 @@ pipe_output_room(struct _clib4 *__clib4, struct fd *fd) {
  * once, without waiting: ERROR_BROKEN_PIPE is end-of-file, ERROR_WOULD_BLOCK
  * not ready, and a byte that arrived in the meantime is kept in the
  * descriptor; read() returns it first. A read in another thread owns the
- * descriptor meanwhile; it is then left alone, as not ready. */
-static BOOL
-pipe_input_ready(struct fd *fd) {
+ * descriptor meanwhile; it is then left alone, as not ready.
+ *
+ * Returns PIPE_INPUT_DATA, PIPE_INPUT_EOF (empty, every writer gone) or
+ * PIPE_INPUT_NONE. While the pipe holds data, whether its writers are
+ * still there cannot be told without reading that data, so it is
+ * PIPE_INPUT_DATA until drained. */
+int
+__pipe_input_state(struct fd *fd) {
     struct fd *owner = (fd->fd_Original != NULL) ? fd->fd_Original : fd;
     struct ExamineData *fib;
-    BOOL ready = FALSE;
+    int state = PIPE_INPUT_NONE;
     int32 mode = 0;
     BPTR file;
     LONG n;
     UBYTE c;
 
     if (owner->fd_HasHeldByte)
-        return TRUE;
+        return PIPE_INPUT_DATA;
 
     file = __resolve_fd_file(owner);
     if (file == BZERO)
-        return FALSE;
+        return PIPE_INPUT_NONE;
 
     fib = ExamineObjectTags(EX_FileHandleInput, file, TAG_DONE);
     if (fib != NULL) {
         if (fib->FileSize > 0)
-            ready = TRUE;
+            state = PIPE_INPUT_DATA;
         FreeDosObject(DOS_EXAMINEDATA, fib);
-        if (ready)
-            return TRUE;
+        if (state != PIPE_INPUT_NONE)
+            return state;
     }
 
     if (owner->fd_Lock != NULL && NOT MutexAttempt(owner->fd_Lock))
-        return FALSE;
+        return PIPE_INPUT_NONE;
 
     if (FLAG_IS_CLEAR(owner->fd_Flags, FDF_NON_BLOCKING))
         mode = SetBlockingMode(file, SBM_NON_BLOCKING);
@@ -552,9 +557,9 @@ pipe_input_ready(struct fd *fd) {
     if (n == 1) {
         owner->fd_HeldByte = c;
         owner->fd_HasHeldByte = TRUE;
-        ready = TRUE;
+        state = PIPE_INPUT_DATA;
     } else if (n == 0 || IoErr() == ERROR_BROKEN_PIPE) {
-        ready = TRUE;
+        state = PIPE_INPUT_EOF;
     }
 
     if (mode != 0 && mode != -1)
@@ -563,7 +568,12 @@ pipe_input_ready(struct fd *fd) {
     if (owner->fd_Lock != NULL)
         MutexRelease(owner->fd_Lock);
 
-    return ready;
+    return state;
+}
+
+static BOOL
+pipe_input_ready(struct fd *fd) {
+    return (BOOL) (__pipe_input_state(fd) != PIPE_INPUT_NONE);
 }
 
 int
