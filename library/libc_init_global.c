@@ -452,6 +452,23 @@ void disableUnixPaths(void) {
     }
 }
 
+/* The CPU-specific versions of the optimised functions are chosen once,
+   when the library is initialised, from the CPU it runs on. These four
+   functions are kept for programs that call them; they do nothing and
+   leave errno alone. They are deprecated and will be removed in the next
+   major version. */
+void enableAltivec(void) {
+}
+
+void disableAltivec(void) {
+}
+
+void enableOptimizedFunctions(void) {
+}
+
+void disableOptimizedFunctions(void) {
+}
+
 int *__mb_cur_max(void) {
     return &__CLIB4->__mb_cur_max;
 }

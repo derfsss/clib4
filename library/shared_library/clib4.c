@@ -1374,6 +1374,10 @@ static struct TagItem libManagerTags[] = {
 
 extern struct _clib4 *__getClib4(void);
 
+/* The vector table keeps the slots of deprecated functions. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+
 #ifdef __SPE__
 /*
  * The SPE library has two interfaces: "main", for classic programs, with
@@ -1408,6 +1412,8 @@ static struct TagItem speTags[] = {
 #undef CLIB4_VECTORS
 #undef CLASSIC_ABI
 #endif
+
+#pragma GCC diagnostic pop
 
 static struct TagItem mainTags[] = {
         {MIT_Name,        (uint32) "main"},

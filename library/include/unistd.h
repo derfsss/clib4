@@ -124,10 +124,13 @@ extern long sysconf(int name);
 
 extern void enableUnixPaths(void);
 extern void disableUnixPaths(void);
-extern void enableAltivec(void);
-extern void disableAltivec(void);
-extern void enableOptimizedFunctions(void);
-extern void disableOptimizedFunctions(void);
+/* Deprecated: the CPU-specific functions are chosen when the library is
+   initialised. These do nothing and will be removed in the next major
+   version. */
+extern void enableAltivec(void) __attribute__((__deprecated__("does nothing; the functions are chosen at library start")));
+extern void disableAltivec(void) __attribute__((__deprecated__("does nothing; the functions are chosen at library start")));
+extern void enableOptimizedFunctions(void) __attribute__((__deprecated__("does nothing; the functions are chosen at library start")));
+extern void disableOptimizedFunctions(void) __attribute__((__deprecated__("does nothing; the functions are chosen at library start")));
 extern int unixPathsEnabled(void);
 
 extern char *getcwd(char * buffer, size_t buffer_size);

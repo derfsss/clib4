@@ -81,10 +81,10 @@ Feel free to add other CPU versions.
 
 ### Altivec
 
-`libmotovec` has been added to clib4 and enable some altivec functions. Altivec optimizations are not enabled at program
-start except if you recompile clib4 with *ENABLE_ALTIVEC_AT_START*.  
-However two new methods (**enableAltivec** and **disableAltivec**) are present and you can use them to enable or disable
-optimizations at runtime.  
+`libmotovec` has been added to clib4 and enable some altivec functions. The CPU-specific versions of these functions
+are chosen once, when the library is initialised, from the CPU it runs on.  
+**enableAltivec**, **disableAltivec**, **enableOptimizedFunctions** and **disableOptimizedFunctions** are deprecated:
+they do nothing and will be removed in the next major version.  
 Keep in mind that clib4 is not compiled with altivec optimizations for all files.
 
 ### SPE
