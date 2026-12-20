@@ -34,6 +34,7 @@ recv(int sockfd, void *buff, size_t nbytes, int flags) {
     if (fd == NULL)
         goto out;
 
+    __clear_signal_wake_f(__clib4);
     result = __recv(fd->fd_Socket, buff, (LONG) nbytes, flags);
 
 out:

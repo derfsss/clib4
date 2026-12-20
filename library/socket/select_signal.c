@@ -578,6 +578,8 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
 
     /* Wait for socket input? */
     if (total_socket_fd > 0) {
+        __clear_signal_wake_f(__clib4);
+
 #ifdef SOCKET_DEBUG
         SHOWMSG("we have to deal with sockets");
 #endif
@@ -708,8 +710,11 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                 /* Check for socket input. */
                 result = __WaitSelect(total_socket_fd, socket_read_fds, socket_write_fds, socket_except_fds, (struct timeval *) &zero, &break_mask);
 
-                /* Stop if a break signal arrives. */
-                if ((result < 0 && __get_errno() == EINTR) || FLAG_IS_SET(break_mask, __clib4->__break_signal_mask)) {
+                /* Stop if a break signal arrives. A caught signal's wake
+                   (__SIGNAL_WAKE) ends the call with EINTR, not as ^C. */
+                if (result < 0 && __get_errno() == EINTR && __take_signal_wake_f(__clib4)) {
+                    SHOWMSG("interrupted by a caught signal");
+                } else if ((result < 0 && __get_errno() == EINTR) || FLAG_IS_SET(break_mask, __clib4->__break_signal_mask)) {
                     SetSignal(__clib4->__break_signal_mask, __clib4->__break_signal_mask);
                     __check_abort_f(__clib4);
                 }
@@ -859,7 +864,10 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                 break_mask |= __clib4->__break_signal_mask;
 
             result = __WaitSelect(total_socket_fd, socket_read_fds, socket_write_fds, socket_except_fds, (struct timeval *) timeout, &break_mask);
-            if ((result < 0 && __get_errno() == EINTR) || FLAG_IS_SET(break_mask, __clib4->__break_signal_mask)) {
+            if (result < 0 && __get_errno() == EINTR && __take_signal_wake_f(__clib4)) {
+                /* A caught signal interrupted the wait (__SIGNAL_WAKE): EINTR stands. */
+                SHOWMSG("interrupted by a caught signal");
+            } else if ((result < 0 && __get_errno() == EINTR) || FLAG_IS_SET(break_mask, __clib4->__break_signal_mask)) {
                 SetSignal(__clib4->__break_signal_mask, __clib4->__break_signal_mask);
                 __check_abort_f(__clib4);
             }

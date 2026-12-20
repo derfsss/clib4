@@ -37,6 +37,7 @@ recvmsg(int sockfd, struct msghdr *msg, int flags) {
     if (fd == NULL)
         goto out;
 
+    __clear_signal_wake_f(__clib4);
     result = __recvmsg(fd->fd_Socket, msg, flags);
 
 out:

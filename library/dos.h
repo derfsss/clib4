@@ -679,6 +679,12 @@ struct _clib4 {
      * instead of returning into a program that is ending. Kept last so that
      * no existing field changes offset. */
     void (*__end_thread_at_exit)(void);
+
+    /* Set by raise() when it has sent the main task __SIGNAL_WAKE after
+     * running a signal handler on another task; cleared at the start of the
+     * next blocking socket call of the main task. Kept last so that no
+     * existing field changes offset. */
+    volatile uint32_t __signal_wake_pending;
 };
 
 #ifndef __getClib4
