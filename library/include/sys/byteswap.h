@@ -32,7 +32,7 @@ extern __CONST_FUNC uint64_t bswap64(uint64_t);
 /* Select implementation. */
 
 #define	bswap16(x)	__builtin_bswap16(x)
-#define	bswap24(x)	(__builtin_constant_p(x))?__const_swap24(x):__swap24(x)
+#define	bswap24(x)	(__builtin_constant_p(x) ? __const_swap24(x) : __swap24(x))
 #define	bswap32(x)	__builtin_bswap32(x)
 #define	bswap64(x)	__builtin_bswap64(x)
 
@@ -96,10 +96,10 @@ static __inline__ __CONST_FUNC uint64_t __swap64(uint64_t u64) {
 #undef	bswap24
 #undef	bswap32
 #undef	bswap64
-#define	bswap16(x)	(__builtin_constant_p(x))?__const_swap16(x):bswap16(x)
-#define	bswap24(x)	(__builtin_constant_p(x))?__const_swap24(x):bswap24(x)
-#define	bswap32(x)	(__builtin_constant_p(x))?__const_swap32(x):bswap32(x)
-#define	bswap64(x)	(__builtin_constant_p(x))?__const_swap64(x):bswap64(x)
+#define	bswap16(x)	(__builtin_constant_p(x) ? __const_swap16(x) : bswap16(x))
+#define	bswap24(x)	(__builtin_constant_p(x) ? __const_swap24(x) : bswap24(x))
+#define	bswap32(x)	(__builtin_constant_p(x) ? __const_swap32(x) : bswap32(x))
+#define	bswap64(x)	(__builtin_constant_p(x) ? __const_swap64(x) : bswap64(x))
 #endif
 
 /* C implementations for constant values */
