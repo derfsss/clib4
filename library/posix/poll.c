@@ -169,6 +169,45 @@ map_select_results(struct pollfd *pArray, unsigned long n_fds, fd_set *pReadSet,
 }
 
 /*
+ * A pipe read end that holds no data and whose writers have all closed it
+ * reports POLLHUP, whether or not it was asked for (POSIX: POLLHUP, like
+ * POLLERR and POLLNVAL, is always reported). As on Linux it comes without
+ * POLLIN: a read() returns 0 at once. While the pipe still holds data its
+ * writers cannot be checked without reading it, so it reports POLLIN until
+ * drained, then POLLHUP. Returns the number of entries this made ready that
+ * were not ready before.
+ */
+static int
+map_pipe_hangups(struct pollfd *pArray, nfds_t n_fds) {
+    struct _clib4 *__clib4 = __CLIB4;
+    struct pollfd *pCur;
+    int added = 0;
+    nfds_t i;
+
+    for (i = 0, pCur = pArray; i < n_fds; i++, pCur++) {
+        if (pCur->fd < 0)
+            continue;
+
+        /* Not readable although asked for: the pipe was not at end-of-file */
+        if ((pCur->events & POLLIN) && !(pCur->revents & POLLIN))
+            continue;
+
+        struct fd *fd = __get_file_descriptor(__clib4, pCur->fd);
+        if (fd == NULL || FLAG_IS_CLEAR(fd->fd_Flags, FDF_PIPE) ||
+            FLAG_IS_CLEAR(fd->fd_Flags, FDF_READ) || FLAG_IS_SET(fd->fd_Flags, FDF_WRITE))
+            continue;
+
+        if (__pipe_input_state(fd) == PIPE_INPUT_EOF) {
+            if (pCur->revents == 0)
+                added++;
+            pCur->revents = (pCur->revents & ~POLLIN) | POLLHUP;
+        }
+    }
+
+    return added;
+}
+
+/*
  * poll_cleanup — Restore console mode and fd flags after select returns.
  *
  * If map_poll_spec set stdin to RAW mode, restore cooked (canonical) mode.
@@ -237,6 +276,7 @@ __poll(struct pollfd *fds, nfds_t nfds, int timeout, uint32_t *signals) {
 
     if (ready_descriptors >= 0) {
         map_select_results(fds, nfds, &read_descs, &write_descs, &except_descs);
+        ready_descriptors += map_pipe_hangups(fds, nfds);
     }
 
     /* Restore stdin cooked mode and clear temporary flags. */

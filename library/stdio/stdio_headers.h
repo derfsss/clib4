@@ -391,6 +391,13 @@ extern void __fd_unlock(struct fd *fd);
 
 extern BPTR __resolve_fd_file(struct fd * fd);
 
+/* What a read of a pipe read end would find (select_signal.c) */
+#define PIPE_INPUT_NONE	0	/* nothing yet: a read would wait */
+#define PIPE_INPUT_DATA	1	/* data to read */
+#define PIPE_INPUT_EOF	2	/* empty, and every writer has closed it */
+
+extern int __pipe_input_state(struct fd *fd);
+
 extern void __funlockfile_r(struct _clib4 *__clib4, FILE *stream);
 extern void __flockfile_r(struct _clib4 *__clib4, FILE *stream);
 extern int __ftrylockfile_r(struct _clib4 *__clib4, FILE *stream);
