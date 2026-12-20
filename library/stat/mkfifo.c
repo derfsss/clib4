@@ -85,7 +85,12 @@ mkfifo(const char *path_name, mode_t mode) {
 
         SHOWMSG("couldn't make the link");
 
-        __set_errno_r(__clib4, __translate_io_error_to_errno(error));
+        /* MakeLink() over a name that is itself a soft link (such as another
+           FIFO) fails with ERROR_IS_SOFT_LINK: the name exists. */
+        if (error == ERROR_OBJECT_EXISTS || error == ERROR_IS_SOFT_LINK)
+            __set_errno_r(__clib4, EEXIST);
+        else
+            __set_errno_r(__clib4, __translate_io_error_to_errno(error));
         goto out;
     }
 
