@@ -40,6 +40,7 @@ sendto(int sockfd, const void *buff, size_t len, int flags, const struct sockadd
     if (fd == NULL)
         goto out;
 
+    __clear_signal_wake_f(__clib4);
     result = __sendto(fd->fd_Socket, (void *) buff, len, flags, (struct sockaddr *) to, tolen);
 
 out:

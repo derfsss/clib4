@@ -142,6 +142,37 @@ __check_thread_end_f(struct _clib4 *__clib4) {
 		__clib4->__end_thread_at_exit();
 }
 
+/* A signal handler that runs on another task (SIGALRM is raised by the
+ * interval timer's task) wakes the main task with this signal. It is part of
+ * the TCP/IP stack's break mask, so a blocking socket call of the main task
+ * then fails with EINTR, as POSIX requires for a caught signal. */
+#define __SIGNAL_WAKE SIGBREAKF_CTRL_E
+
+/* Called by the main task's blocking socket calls before they wait: a wake
+ * left over from a signal whose handler ran while no such call was waiting
+ * is dropped, so it does not interrupt a later call. */
+inline void
+__clear_signal_wake_f(struct _clib4 *__clib4) {
+	if (__clib4->__signal_wake_pending &&
+		(struct Task *)__clib4->self == (IExec->FindTask)(NULL)) {
+		__clib4->__signal_wake_pending = 0;
+		(IExec->SetSignal)(0, __SIGNAL_WAKE);
+	}
+}
+
+/* TRUE if a signal handler has woken the main task since the last
+ * __clear_signal_wake_f(); the wake is consumed. */
+inline BOOL
+__take_signal_wake_f(struct _clib4 *__clib4) {
+	if (__clib4->__signal_wake_pending &&
+		(struct Task *)__clib4->self == (IExec->FindTask)(NULL)) {
+		__clib4->__signal_wake_pending = 0;
+		(IExec->SetSignal)(0, __SIGNAL_WAKE);
+		return TRUE;
+	}
+	return FALSE;
+}
+
 inline void
 __check_abort(void) {
     struct _clib4 *__clib4 = __CLIB4;

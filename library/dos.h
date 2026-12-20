@@ -724,6 +724,12 @@ struct _clib4 {
      * no existing field changes offset. */
     char __locale_ctype_encoding[LOCALE_ENCODING_LEN];
     char __locale_all_name[LOCALE_ALL_NAME_LEN];
+
+    /* Set by raise() when it has sent the main task __SIGNAL_WAKE after
+     * running a signal handler on another task; cleared at the start of the
+     * next blocking socket call of the main task. Kept last so that no
+     * existing field changes offset. */
+    volatile uint32_t __signal_wake_pending;
 };
 
 #ifndef __getClib4

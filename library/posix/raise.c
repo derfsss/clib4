@@ -119,6 +119,14 @@ raise(int sig) {
                     (*handler)(sig);
                     __clib4->__signals_caught++;
 
+                    /* When the handler ran on another task, the main task
+                       may be blocked in the TCP/IP stack: wake it so that
+                       the call fails with EINTR (see __SIGNAL_WAKE). */
+                    if (__clib4->self != NULL && (struct Task *) __clib4->self != FindTask(NULL)) {
+                        __clib4->__signal_wake_pending = 1;
+                        Signal((struct Task *) __clib4->self, __SIGNAL_WAKE);
+                    }
+
                     if (sig == SIGINT || sig == SIGTERM || sig == SIGKILL) {
                         __set_errno_r(__clib4, EINTR);
                         SetSignal(0, SIGBREAKF_CTRL_C);

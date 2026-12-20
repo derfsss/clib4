@@ -43,6 +43,7 @@ __send_r(struct _clib4 *__clib4, int sockfd, const void *buff, size_t nbytes, in
     if (fd == NULL)
         goto out;
 
+    __clear_signal_wake_f(__clib4);
     result = __send(fd->fd_Socket, (void *) buff, (LONG) nbytes, flags);
 
 out:

@@ -139,7 +139,8 @@ open_socket_library(struct _clib4 *__clib4) {
 
     /* Also enable ^C checking if desired. */
     tags[1].ti_Tag = SBTM_SETVAL(SBTC_BREAKMASK);
-    tags[1].ti_Data = __clib4->__break_signal_mask;
+    /* __SIGNAL_WAKE lets a caught signal interrupt a blocking call. */
+    tags[1].ti_Data = __clib4->__break_signal_mask | __SIGNAL_WAKE;
 
     tags[2].ti_Tag = SBTM_SETVAL(SBTC_LOGTAGPTR);
     tags[2].ti_Data = (ULONG)__clib4->__progname;

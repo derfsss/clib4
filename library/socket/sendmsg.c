@@ -37,6 +37,7 @@ sendmsg(int sockfd, const struct msghdr *msg, int flags) {
     if (fd == NULL)
         goto out;
 
+    __clear_signal_wake_f(__clib4);
     result = __sendmsg(fd->fd_Socket, (struct msghdr *) msg, flags);
 
 out:
