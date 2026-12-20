@@ -113,7 +113,10 @@ void __convert_file_info_to_stat(
 
 	if (!EXD_IS_DIRECTORY(fib))
 	{
-		st->st_nlink = 1;
+		/* The number of names the file has: a file system that supports
+		   hard links counts them in RefCount, for the file and for each
+		   of its links alike. One that does not leaves it at zero. */
+		st->st_nlink = (fib->RefCount > 0) ? (nlink_t) fib->RefCount : 1;
 		st->st_size = fib->FileSize;
 	}
 	else
