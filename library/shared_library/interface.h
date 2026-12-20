@@ -88,6 +88,7 @@
 #include <sys/wait.h>
 
 struct NameTranslationInfo;
+struct name_translation_info;
 
 #ifdef __GNUC__
 #define ___VALIST __gnuc_va_list
@@ -109,12 +110,12 @@ struct Clib4IFace {
     int  (* library_start)(char *argstr, int arglen, int (* start_main)(int, char **, char **), void (*__CTOR_LIST__[])(void), void (*__DTOR_LIST__[])(void), struct WBStartup *sms); //76
     struct _clib4 * (* __getClib4)(void);                                   //80
     void (* internal1)(void);                                               //84
-    void (* __translate_amiga_to_unix_path_name)(void);                     //88
-    void (* __translate_unix_to_amiga_path_name)(void);                     //92
+    int  (* __translate_amiga_to_unix_path_name)(char const **name_ptr, struct name_translation_info *nti); //88
+    int  (* __translate_unix_to_amiga_path_name)(char const **name_ptr, struct name_translation_info *nti); //92
     void (* internal2)(void);                                               //96
     void (* __print_termination_message)(const char *termination_message);  //100
-    void (* __get_default_file)(int file_descriptor, long *file_ptr);       //104
-    void (* unixPathsEnabled)(void);                                               //108
+    int  (* __get_default_file)(int file_descriptor, long *file_ptr);       //104
+    int  (* unixPathsEnabled)(void);                                        //108
     void (* internal5)(void);                                               //112
 
     /* argz.h */
@@ -971,7 +972,7 @@ struct Clib4IFace {
     char * (* getwd) (char *buf);                                                                                                                    /* 3180 */
     char * (* get_current_dir_name) (void);                                                                                                          /* 3184 */
     long (* gethostid) ();                                                                                                                           /* 3188 */
-    int (* gethostname) (const char *name, size_t len);                                                                                              /* 3192 */
+    int (* gethostname) (char *name, size_t len);                                                                                                    /* 3192 */
     int (* getdomainname) (char *name, size_t len);                                                                                                  /* 3196 */
     int (* setdomainname) (const char *name, size_t len);                                                                                            /* 3200 */
     char * (* getlogin) (void);                                                                                                                      /* 3204 */
@@ -1135,10 +1136,10 @@ struct Clib4IFace {
     __CONST_FUNC uint32_t (* bswap24) (uint32_t);                                                                                                    /* 3772 */
     __CONST_FUNC uint32_t (* bswap32) (uint32_t);                                                                                                    /* 3776 */
     __CONST_FUNC uint64_t (* bswap64) (uint64_t);                                                                                                    /* 3780 */
-    void * (* swab) (void *from,void *to,ssize_t nbytes);                                                                                            /* 3784 */
-    void * (* swab24) (void *from,void *to,ssize_t nbytes);	/* Same as swab(), but operates on 24-bit words instead. */                              /* 3788 */
-    void * (* swab32) (void *from,void *to,ssize_t nbytes);	/* Same as swab(), but operates on 32-bit words instead. */                              /* 3792 */
-    void * (* swab64) (void *from,void *to,ssize_t nbytes);	/* Same as swab(), but operates on 64-bit words instead. */                              /* 3796 */
+    void (* swab) (const void *from,void *to,ssize_t nbytes);                                                                                        /* 3784 */
+    void (* swab24) (const void *from,void *to,ssize_t nbytes);	/* Same as swab(), but operates on 24-bit words instead. */                              /* 3788 */
+    void (* swab32) (const void *from,void *to,ssize_t nbytes);	/* Same as swab(), but operates on 32-bit words instead. */                              /* 3792 */
+    void (* swab64) (const void *from,void *to,ssize_t nbytes);	/* Same as swab(), but operates on 64-bit words instead. */                              /* 3796 */
 
     /* sys/file.h */
     int (* flock) (int fd, int op);                                                                                                                  /* 3800 */
@@ -1255,7 +1256,7 @@ struct Clib4IFace {
     /* END OF CLIB4 VERSION 1.0   */
     /* New function will go below */
 
-    int (* futimens) (int fd, const struct timespec times[2]);                                                                                       /* 4098 */
+    int (* futimens) (int fd, const struct timespec times[2]);                                                                                       /* 4088 */
     int (* utimensat) (int fd, const char *path, const struct timespec times[2], int flags);                                                         /* 4092 */
     int (* __isnan) (double d);                                                                                                                      /* 4096 */
     int (* __isnanf) (float f);                                                                                                                      /* 4100 */
@@ -1274,7 +1275,7 @@ struct Clib4IFace {
     char * (* gettext) (const char *);                                                                                                               /* 4148 */
     char * (* dgettext) (const char *, const char *);                                                                                                /* 4152 */
     char * (* dcgettext) (const char *, const char *, int);                                                                                          /* 4156 */
-    char * (* ngettext) (const char *, const char *, unsigned long);                                                                                 /* 4162 */
+    char * (* ngettext) (const char *, const char *, unsigned long);                                                                                 /* 4160 */
     char * (* dngettext) (const char *, const char *, const char *, unsigned long);                                                                  /* 4164 */
     char * (* dcngettext) (const char *, const char *, const char *, unsigned long, int);                                                            /* 4168 */
     char * (* textdomain) (const char *);                                                                                                            /* 4172 */
@@ -1340,12 +1341,12 @@ struct Clib4IFace {
     pid_t (* waitpid) (pid_t pid, int *status, int options);                                                                                         /* 4364 */
     int (* spawnvpe) (const char *file, const char **argv, char **deltaenv, const char *dir, int fhin, int fhout, int fherr);                        /* 4368 */
 
-    int (* waitpoll) (struct pollfd *fds, nfds_t nfds, int timeout, uint32 *signals);                                                                /* 4372 */
+    int (* waitpoll) (struct pollfd *fds, nfds_t nfds, int timeout, uint32_t *signals);                                                              /* 4372 */
 
-    char (* __get_tc_pc) (void);                                                                                                                     /* 4376 */
-    short (* __get_tc_ospeed) (void);                                                                                                                /* 4380 */
-    char * (* __get_tc_up) (void);                                                                                                                   /* 4384 */
-    char * (* __get_tc_bc) (void);                                                                                                                   /* 4388 */
+    char * (* __get_tc_pc) (void);                                                                                                                   /* 4376 */
+    short * (* __get_tc_ospeed) (void);                                                                                                              /* 4380 */
+    char ** (* __get_tc_up) (void);                                                                                                                  /* 4384 */
+    char ** (* __get_tc_bc) (void);                                                                                                                  /* 4388 */
 
     int ( *spawnvpe_callback_UNUSED) (const char *file, const char **argv, char **deltaenv, const char *dir, int fhin, int fhout, int fherr, void (*entry_fp)(void *), void* entry_data, void (*final_fp)(int, void *), void* final_data);     /* 4392 */
 
