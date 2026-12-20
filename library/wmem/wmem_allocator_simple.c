@@ -59,24 +59,33 @@ wmem_simple_alloc(void *private_data, const size_t size, int32_t alignment) {
 #endif
 
         int old_size = allocator->size;
-        allocator->size *= 2;
+        int new_size = old_size * 2;
 
-        void **new_ptrs = (void **) wmem_alloc(NULL, sizeof(void *) * allocator->size);
+        /* Get all three tables before replacing any, so that a failure
+         * leaves the allocator as it was. */
+        void **new_ptrs = (void **) wmem_alloc(NULL, sizeof(void *) * new_size);
+        size_t *new_sizes = (size_t *) wmem_alloc(NULL, sizeof(size_t) * new_size);
+        int32_t *new_alignments = (int32_t *) wmem_alloc(NULL, sizeof(int32_t) * new_size);
+        if (new_ptrs == NULL || new_sizes == NULL || new_alignments == NULL) {
+            wmem_free(NULL, new_ptrs);
+            wmem_free(NULL, new_sizes);
+            wmem_free(NULL, new_alignments);
+            return NULL;
+        }
+
         memcpy(new_ptrs, allocator->ptrs, sizeof(void *) * old_size);
         wmem_free(NULL, allocator->ptrs);
         allocator->ptrs = new_ptrs;
 
-        // allocator->ptrs = (void **) wmem_realloc(NULL, allocator->ptrs, sizeof(void *) * allocator->size);
-
-        size_t *new_sizes = (size_t *) wmem_alloc(NULL, sizeof(size_t) * allocator->size);
         memcpy(new_sizes, allocator->sizes, sizeof(size_t) * old_size);
         wmem_free(NULL, allocator->sizes);
         allocator->sizes = new_sizes;
 
-        int32_t *new_alignments = (int32_t *) wmem_alloc(NULL, sizeof(int32_t) * allocator->size);
         memcpy(new_alignments, allocator->alignments, sizeof(int32_t) * old_size);
         wmem_free(NULL, allocator->alignments);
         allocator->alignments = new_alignments;
+
+        allocator->size = new_size;
     }
 
     void *ptr = wmem_alloc_aligned(NULL, size, alignment);
@@ -142,12 +151,16 @@ wmem_simple_realloc(void *private_data, void *ptr, const size_t size, int32_t al
             if (size > allocator->sizes[i]) {
 
                 // Grow
-                allocator->alignments[i] = alignment > allocator->alignments[i] ? alignment : allocator->alignments[i];
-                void *new_ptr = (void **) wmem_alloc_aligned(NULL, size, allocator->alignments[i]);
+                int32_t new_alignment = alignment > allocator->alignments[i] ? alignment : allocator->alignments[i];
+                void *new_ptr = (void **) wmem_alloc_aligned(NULL, size, new_alignment);
+                /* On failure the old block stays valid and unchanged. */
+                if (new_ptr == NULL)
+                    return NULL;
                 memcpy(new_ptr, allocator->ptrs[i], allocator->sizes[i]);
                 wmem_free(NULL, allocator->ptrs[i]);
                 allocator->ptrs[i] = new_ptr;
                 allocator->sizes[i] = size;
+                allocator->alignments[i] = new_alignment;
             }
 
 #ifdef MEMORY_DEBUG

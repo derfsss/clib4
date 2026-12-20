@@ -68,13 +68,16 @@ typedef struct {
     wmem_block_fast_jumbo_t *jumbo_list;
 } wmem_block_fast_allocator_t;
 
-/* Creates a new block, and initializes it. */
-static inline void
+/* Creates a new block, and initializes it. Returns FALSE, leaving the
+ * block list unchanged, if the memory for it cannot be allocated. */
+static inline bool
 wmem_block_fast_new_block(wmem_block_fast_allocator_t *allocator) {
     wmem_block_fast_hdr_t *block;
 
     /* allocate/initialize the new block and add it to the block list */
     block = (wmem_block_fast_hdr_t *) wmem_alloc(NULL, WMEM_BLOCK_SIZE);
+    if (block == NULL)
+        return false;
 
 #ifdef MEMORY_DEBUG
     D(("[new_block :] Allocated block: 0x%lx\n", block));
@@ -83,6 +86,7 @@ wmem_block_fast_new_block(wmem_block_fast_allocator_t *allocator) {
     block->next = allocator->block_list;
     allocator->block_list = block;
     block->pos = (uint32_t)allocator->block_list + WMEM_BLOCK_HEADER_SIZE;
+    return true;
 }
 
 /* API */
@@ -125,7 +129,8 @@ wmem_block_fast_alloc(void *private_data, const size_t size, int32_t alignment) 
     }
 
     if (!allocator->block_list) {
-        wmem_block_fast_new_block(allocator);
+        if (!wmem_block_fast_new_block(allocator))
+            return NULL;
     }
 
     uintptr_t original_pos = allocator->block_list->pos;
@@ -133,7 +138,8 @@ wmem_block_fast_alloc(void *private_data, const size_t size, int32_t alignment) 
 
     /* Allocate a new block if necessary. */
     if (doable_pos + size > (uintptr_t)(allocator->block_list) + WMEM_BLOCK_SIZE) {
-        wmem_block_fast_new_block(allocator);
+        if (!wmem_block_fast_new_block(allocator))
+            return NULL;
         doable_pos = align_address((uintptr_t)WMEM_CHUNK_TO_DATA(allocator->block_list->pos), alignment);
     }
 

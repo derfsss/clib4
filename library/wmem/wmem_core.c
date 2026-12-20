@@ -318,8 +318,13 @@ wmem_alloc_aligned(wmem_allocator_t *allocator, const size_t size, int32_t align
         }
 #endif
 
+        /* Running out of memory is a normal condition for the caller to
+         * handle: report it through errno only, never with a system Alert. */
         if (!r) {
-            Alert(AT_Recovery | AG_NoMemory | AO_ExecLib);
+#if DEBUG == 1
+            DebugPrintF("[clib4] wmem_alloc: AllocVecTags(%lu, alignment %ld) failed\n",
+                        (unsigned long) size, (long) alignment);
+#endif
             errno = ENOMEM;
         }
 #ifdef MEMORY_DEBUG

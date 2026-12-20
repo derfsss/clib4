@@ -99,6 +99,8 @@ wmem_strict_alloc(void *private_data, const size_t size, int32_t alignment) {
     allocator = (wmem_strict_allocator_t *) private_data;
 
     block = (wmem_strict_allocator_block_t *) wmem_alloc(NULL, WMEM_FULL_SIZE(size, alignment));
+    if (block == NULL)
+        return NULL;
     block->data_len = size;
     block->data = WMEM_BLOCK_TO_DATA(block, alignment);
     block->total_size = WMEM_FULL_SIZE(size, alignment);
@@ -165,6 +167,10 @@ wmem_strict_realloc(void *private_data, void *ptr, const size_t size, int32_t al
 
     /* create a new block */
     new_ptr = wmem_strict_alloc(private_data, size, alignment);
+
+    /* On failure the old block stays valid and unchanged. */
+    if (new_ptr == NULL)
+        return NULL;
 
     /* copy from the old block to the new */
     if (block->data_len > size) {
