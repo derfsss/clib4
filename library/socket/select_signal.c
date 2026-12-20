@@ -851,6 +851,8 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
 
                 /* A signal caught meanwhile (^C included) ends the wait */
                 __check_abort_f(__clib4);
+                /* Signals pthread_kill() sent this thread run here; a handler counts. */
+                __run_thread_signals(__clib4);
                 if (__clib4->__signals_caught != signals_caught) {
                     __set_errno(EINTR);
                     result = ERROR;
@@ -1044,6 +1046,8 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
 
             /* A signal caught meanwhile (^C included) ends the wait */
             __check_abort_f(__clib4);
+            /* Signals pthread_kill() sent this thread run here; a handler counts. */
+            __run_thread_signals(__clib4);
             if (__clib4->__signals_caught != signals_caught) {
                 __set_errno(EINTR);
                 result = ERROR;

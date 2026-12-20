@@ -64,6 +64,8 @@ write_blocking_pipe(struct _clib4 *__clib4, BPTR file, const char *data, LONG si
         Delay(1);
 
         __check_abort_f(__clib4);
+        /* Signals pthread_kill() sent this thread run here; a handler counts. */
+        __run_thread_signals(__clib4);
         if (__clib4->__signals_caught != signals_caught) {
             if (done == 0) {
                 (*error) = EINTR;
@@ -186,6 +188,8 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
                             WaitForChar(file, 50000);
 
                             __check_abort_f(__clib4);
+                            /* Signals pthread_kill() sent this thread run here; a handler counts. */
+                            __run_thread_signals(__clib4);
                             if (__clib4->__signals_caught != signals_caught) {
                                 fam->fam_Error = EINTR;
                                 result = EOF;
