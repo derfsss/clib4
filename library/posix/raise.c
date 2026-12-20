@@ -102,8 +102,10 @@ raise(int sig) {
                     /* Block SIGALRM signal from raise again */
                     sigblock(SIGALRM);
 
-                    /* Since we got a signal we interrrupt every sleep function like nanosleep */
-                    Signal((struct Task *) __clib4->self, __clib4->_interrupting_alarm_signal);
+                    /* Since we got a signal we interrrupt every sleep function like nanosleep.
+                       The fallback context has no task and no alarm signal. */
+                    if (__clib4->self != NULL && __clib4->_interrupting_alarm_signal != 0)
+                        Signal((struct Task *) __clib4->self, __clib4->_interrupting_alarm_signal);
                 }
             }
             else if (handler == SIG_ERR) {

@@ -1316,7 +1316,8 @@ struct Clib4Library *libInit(struct Clib4Library *libBase, BPTR seglist, struct 
 
                 goto out;
             }
-            res->fallbackClib->self = (struct Process *) IExec->FindTask(NULL);
+            /* The fallback context belongs to no task (see reent_init()). */
+            res->fallbackClib->self = NULL;
             res->fallbackClib->__check_abort_enabled = TRUE;
             res->fallbackClib->__fully_initialized = TRUE;
             ITimer->GetSysTime((struct TimeVal *) &res->fallbackClib->clock);

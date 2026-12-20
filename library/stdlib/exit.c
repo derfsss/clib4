@@ -63,7 +63,7 @@ _exit(int return_code) {
          * woken here. */
         if (__clib4->__thread_exit_hook != NULL)
             __clib4->__thread_exit_hook();
-        else
+        else if (__clib4->self != NULL)
             Signal((struct Task *) __clib4->self, SIGBREAKF_CTRL_C);
 
         RemTask(NULL);

@@ -250,13 +250,20 @@ reent_init(struct _clib4 *__clib4, const BOOL fallback) {
     __clib4->wide_status->_l64a_buf[0] = '\0';
     __clib4->wide_status->_getdate_err = 0;
 
-	/* Allocate alarm signal */
-	__clib4->_interrupting_alarm_signal_num = AllocSignal(-1);
-	if (__clib4->_interrupting_alarm_signal_num == -1) {
-		D(("Cannot allocate alarm signal!"));
-		goto out;
+	/* Allocate alarm signal. The fallback context is shared by every task
+	   that has no context of its own, so it holds nothing that belongs to
+	   one task: no signal, no ELF handle, no PROGDIR: setting. */
+	if (!fallback) {
+		__clib4->_interrupting_alarm_signal_num = AllocSignal(-1);
+		if (__clib4->_interrupting_alarm_signal_num == -1) {
+			D(("Cannot allocate alarm signal!"));
+			goto out;
+		}
+		__clib4->_interrupting_alarm_signal = 1U << __clib4->_interrupting_alarm_signal_num;
+	} else {
+		__clib4->_interrupting_alarm_signal_num = -1;
+		__clib4->_interrupting_alarm_signal = 0;
 	}
-	__clib4->_interrupting_alarm_signal = 1U << __clib4->_interrupting_alarm_signal_num;
 
     ClearMem(__clib4->action_array, NSIG * sizeof(struct sigaction));
 
@@ -281,7 +288,7 @@ reent_init(struct _clib4 *__clib4, const BOOL fallback) {
      */
 
     D(("Try to get elf handle for dl* operations"));
-    if (__clib4->IElf != NULL) {
+    if (!fallback && __clib4->IElf != NULL) {
         D(("Calling GetProcSegList"));
         const BPTR segment_list = GetProcSegList(NULL, GPSLF_RUN | GPSLF_SEG);
         if (segment_list != BZERO) {
@@ -311,13 +318,15 @@ reent_init(struct _clib4 *__clib4, const BOOL fallback) {
     /* Check if .unix file exists in the current dir. If the file exists enable unix path semantics */
     D(("Check for .unix file"));
     __clib4->__unix_path_semantics = FALSE;
-    struct ExamineData *exd = ExamineObjectTags(EX_StringNameInput, (CONST_STRPTR) "PROGDIR:.unix", TAG_DONE);
-    if (exd != NULL) {
-        if (EXD_IS_FILE(exd)) {
-            SHOWMSG("Enable unix paths");
-            __clib4->__unix_path_semantics = TRUE;
+    if (!fallback) {
+        struct ExamineData *exd = ExamineObjectTags(EX_StringNameInput, (CONST_STRPTR) "PROGDIR:.unix", TAG_DONE);
+        if (exd != NULL) {
+            if (EXD_IS_FILE(exd)) {
+                SHOWMSG("Enable unix paths");
+                __clib4->__unix_path_semantics = TRUE;
+            }
+            FreeDosObject(DOS_EXAMINEDATA, exd);
         }
-        FreeDosObject(DOS_EXAMINEDATA, exd);
     }
 
     /* This table holds pointers to all signal handlers configured at a time. */
@@ -428,16 +437,31 @@ reent_exit(struct _clib4 *__clib4) {
     }
 }
 
+/* Set __current_path_name to the name of the current directory: the
+   process's own, or the calling process's when the context belongs to no
+   process (the fallback context). */
+static void
+set_current_path_from_dir(struct _clib4 *__clib4) {
+    struct Process *process = __clib4->self;
+    const UBYTE current_dir_name[256] = {0};
+
+    if (process == NULL) {
+        process = (struct Process *) FindTask(NULL);
+        if (process->pr_Task.tc_Node.ln_Type != NT_PROCESS)
+            return;
+    }
+
+    if (NameFromLock(process->pr_CurrentDir, (STRPTR) current_dir_name, sizeof(current_dir_name))) {
+        __set_current_path((const char *) current_dir_name);
+    }
+}
+
 void enableUnixPaths(void) {
     struct _clib4 *__clib4 = __CLIB4;
 
     __clib4->__unix_path_semantics = TRUE;
 
-    /* Set __current_path_name to a valid value */
-    const UBYTE current_dir_name[256] = {0};
-    if (NameFromLock(__clib4->self->pr_CurrentDir, (STRPTR) current_dir_name, sizeof(current_dir_name))) {
-        __set_current_path((const char *) current_dir_name);
-    }
+    set_current_path_from_dir(__clib4);
 }
 
 void disableUnixPaths(void) {
@@ -445,11 +469,7 @@ void disableUnixPaths(void) {
 
     __clib4->__unix_path_semantics = FALSE;
 
-    /* Set __current_path_name to a valid value */
-    const UBYTE current_dir_name[256] = {0};
-    if (NameFromLock(__clib4->self->pr_CurrentDir, (STRPTR) current_dir_name, sizeof(current_dir_name))) {
-        __set_current_path((const char *) current_dir_name);
-    }
+    set_current_path_from_dir(__clib4);
 }
 
 /* The CPU-specific versions of the optimised functions are chosen once,
