@@ -680,6 +680,14 @@ struct _clib4 {
     /* The task priority before libOpen() applied __priority, put back by
      * libClose(). Only valid if __priority is in the range -128..127. */
     int __old_priority;
+
+    /* Set by libpthread while the exit ends the program's other threads
+     * (__pthread_exit_func), NULL otherwise. A thread other than the main
+     * one that comes back from a blocking call into the library calls it
+     * through __check_thread_end_f() and ends there, as a cancelled thread,
+     * instead of returning into a program that is ending. Kept last so that
+     * no existing field changes offset. */
+    void (*__end_thread_at_exit)(void);
 };
 
 #ifndef __getClib4

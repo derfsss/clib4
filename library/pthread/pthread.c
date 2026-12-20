@@ -528,6 +528,20 @@ static void __pthread_exit_from_exit(void) {
     pthread_exit(NULL);
 }
 
+/* A thread that comes back from a blocking call while the exit ends the
+ * program's threads (struct _clib4's __end_thread_at_exit, set by
+ * __pthread_exit_func): it ends here as a cancelled thread, whatever its
+ * cancel state, so it never returns into the program. The main thread, a
+ * task this library did not create, and a thread already ending return. */
+static void __pthread_end_thread_at_exit(void) {
+    ThreadInfo *inf = GetCurrentThreadInfo();
+
+    if (inf == NULL || inf == &threads[0] ||
+        inf->status == THREAD_STATE_TERMINATING || inf->status == THREAD_STATE_DESTRUCT)
+        return;
+    pthread_exit(PTHREAD_CANCELED);
+}
+
 int __pthread_init_func(void) {
     pthread_t i;
     SHOWMSG("[__pthread_init_func :] Pthread __pthread_init_func called.\n");
@@ -632,21 +646,35 @@ void __pthread_exit_func(void) {
      * request cancellation of every live thread first, so parked threads
      * wake, run their cancellation cleanup handlers and leave through
      * the normal pthread exit path -- which keeps dos.library's
-     * parent/child process accounting intact (no force-removal). */
+     * parent/child process accounting intact (no force-removal).
+     *
+     * A thread blocked in sleep() or in a socket call does not wait for
+     * its cancel signal, so it is also sent SIGBREAKF_CTRL_C, the break
+     * that those calls (timer request, bsdsocket.library's break mask)
+     * return on. From here on, such a call ends the thread on its way back
+     * (__check_thread_end_f()) instead of returning into the program,
+     * whatever the thread's cancel state, since the program is ending. */
+    __CLIB4->__end_thread_at_exit = __pthread_end_thread_at_exit;
     for (i = PTHREAD_FIRST_THREAD_ID; i < PTHREAD_THREADS_MAX; i++) {
         inf = &threads[i];
-        if (inf->status != THREAD_STATE_IDLE && inf->task != NULL)
+        if (inf->status != THREAD_STATE_IDLE && inf->task != NULL) {
             pthread_cancel(i);
+            MutexObtain(thread_sem);
+            if (inf->status != THREAD_STATE_IDLE && inf->task != NULL)
+                Signal((struct Task *) inf->task, SIGBREAKF_CTRL_C);
+            MutexRelease(thread_sem);
+        }
     }
 
-    /* A thread the cancel does not reach (one waiting in WaitSelect(), Wait(),
-     * Delay() or a lock, or one that left through exit() without clearing its
-     * slot) keeps the wait below going for ever, and the process with all its
-     * memory: Odyssey, stopped by a failed allocation, sat there with 2.6 GB.
-     * It cannot simply be left behind, as its code is unloaded when this
-     * process ends. So that it can at least be told which one it is and what
-     * it waits for, the threads still there after EXIT_REPORT_TICKS are named
-     * on the debug output, once, before the wait goes on. */
+    /* A thread that neither the cancel nor the break reaches (one in
+     * Delay(), in a Wait() of its own or a lock, or one that left through
+     * exit() without clearing its slot) keeps the wait below going for
+     * ever, and the process with all its memory: Odyssey, stopped by a
+     * failed allocation, sat there with 2.6 GB. It cannot simply be left
+     * behind, as its code is unloaded when this process ends. So that it
+     * can at least be told which one it is and what it waits for, the
+     * threads still there after EXIT_REPORT_TICKS are named on the debug
+     * output, once, before the wait goes on. */
     for (i = PTHREAD_FIRST_THREAD_ID; i < PTHREAD_THREADS_MAX && waited < EXIT_REPORT_TICKS; i++) {
         while (threads[i].task != NULL && waited < EXIT_REPORT_TICKS) {
             Delay(1);
@@ -670,6 +698,9 @@ void __pthread_exit_func(void) {
                 pthread_join(i, NULL);
         }
     }
+
+    /* Every thread has ended. */
+    __CLIB4->__end_thread_at_exit = NULL;
 
 	MutexObtain(thread_sem);
 	inf = &threads[0];

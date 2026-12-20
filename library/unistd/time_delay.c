@@ -87,6 +87,8 @@ __time_delay(ULONG timercmd, struct timeval *tv) {
     FreeSysObject(ASOT_IOREQUEST, timeRequest);
     FreeSysObject(ASOT_PORT, messagePort);
 
+    __check_thread_end_f(__clib4);
+
     RETURN(result);
     return result;
 }

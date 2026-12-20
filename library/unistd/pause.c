@@ -10,8 +10,10 @@ int pause(void) {
 	ENTER();
     struct _clib4 *__clib4 = __CLIB4;
 
+	__check_thread_end_f(__clib4);
 	SetSignal(0, SIGBREAKF_CTRL_C | __clib4->_interrupting_alarm_signal | ( 1L << __clib4->__timer_port->mp_SigBit ) );
 	uint32 signals = Wait(SIGBREAKF_CTRL_C | __clib4->_interrupting_alarm_signal | ( 1L << __clib4->__timer_port->mp_SigBit ));
+	__check_thread_end_f(__clib4);
 	if (signals & SIGBREAKF_CTRL_C) {
 		SHOWMSG("Received SIGINT");
 		raise(SIGINT);

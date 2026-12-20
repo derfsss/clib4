@@ -19,10 +19,9 @@
 void
 _exit(int return_code) {
     struct _clib4 *__clib4 = __CLIB4;
-    __clib4->__exit_value = return_code;
 
     ENTER();
-    SHOWVALUE(__clib4->__exit_value);
+    SHOWVALUE(return_code);
 
     /*  If we have timer running tasks for this thread, stop them before raise SIGINT  */
     if (!IsMinListEmpty(&__clib4->tmr_real_list)) {
@@ -35,11 +34,23 @@ _exit(int return_code) {
     D(("%d %d\n", __clib4->processId, GetPID(NULL, GPID_PROCESS)));
     if (__clib4->processId != (pid_t) GetPID(NULL, GPID_PROCESS)) {
         SHOWMSG("NOT IN MAIN TASK");
+        /* The main process is already leaving and ending the other threads
+         * (struct _clib4's __end_thread_at_exit): the process ends with
+         * the main process's exit value, so this thread only ends. Asking
+         * the main process to leave again would send it through its exit
+         * path a second time, after that path has finished. The hook
+         * returns for a thread that is already ending (exit() in one of its
+         * cleanup handlers) and for a task that is not a pthread; those go
+         * on below as before. */
+        if (__clib4->__end_thread_at_exit != NULL)
+            __clib4->__end_thread_at_exit();
+
         /* We are NOT in the main task, and the process ends as a whole
          * (POSIX: _exit() terminates the process, whichever thread calls
          * it). Its stack and exit point belong to the main process, so the
          * main process is asked to leave through its own exit path at its
          * next __check_abort_f() or pthread_join(), and woken. */
+        __clib4->__exit_value = return_code;
         __clib4->__exit_requested = TRUE;
 
         /* With libpthread, the hook wakes the main thread it recorded and
@@ -61,6 +72,7 @@ _exit(int return_code) {
     }
     else {
         SHOWMSG("IN MAIN TASK");
+        __clib4->__exit_value = return_code;
 
         /* Dump all currently unwritten data, especially to the console. */
         __flush_all_files(__clib4, -1);

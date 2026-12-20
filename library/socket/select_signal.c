@@ -1073,6 +1073,8 @@ out:
     free_fd_set(__clib4, backup_file_read_fds);
     free_fd_set(__clib4, backup_file_write_fds);
 
+    __check_thread_end_f(__clib4);
+
 #ifdef SOCKET_DEBUG
     RETURN(result);
 #endif

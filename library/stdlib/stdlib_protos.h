@@ -131,6 +131,17 @@ __check_abort_f(struct _clib4 *__clib4) {
 	}
 }
 
+/* Called by the calls a thread can block in for a long time (sleep(), the
+ * socket calls), on their way back and where they hold no lock: while the
+ * exit ends the program's other threads, a thread other than the main one
+ * ends here. The exit wakes these calls with SIGBREAKF_CTRL_C. */
+inline void
+__check_thread_end_f(struct _clib4 *__clib4) {
+	if (__clib4->__end_thread_at_exit != NULL &&
+		(struct Task *)__clib4->self != (IExec->FindTask)(NULL))
+		__clib4->__end_thread_at_exit();
+}
+
 inline void
 __check_abort(void) {
     struct _clib4 *__clib4 = __CLIB4;
