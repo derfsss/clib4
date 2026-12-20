@@ -522,6 +522,18 @@ static uint32_t __pthread_take_signals(void) {
     return __atomic_exchange_n(&inf->pending_signals, 0, __ATOMIC_ACQ_REL);
 }
 
+/* The calling thread's own signal mask (struct _clib4's
+ * __thread_sigmask_hook). NULL for the main thread and for a task that is no
+ * thread of this program: those use the process' mask. */
+static int *__pthread_sigmask_location(void) {
+    ThreadInfo *inf = GetCurrentThreadInfo();
+
+    if (inf == NULL || inf == &threads[0])
+        return NULL;
+
+    return &inf->sigmask;
+}
+
 /* _exit() on a thread other than the main one (struct _clib4's
  * __thread_exit_hook). The main thread is woken with a break, from the
  * task this library recorded for it at its start, so the wake does not
@@ -629,6 +641,8 @@ int __pthread_init_func(void) {
     __CLIB4->__thread_errno_hook = __pthread_errno_location;
     /* pthread_kill(): the library takes the calling thread's signals here (dos.h). */
     __CLIB4->__thread_take_signals_hook = __pthread_take_signals;
+    /* Signal masks are per thread (dos.h). */
+    __CLIB4->__thread_sigmask_hook = __pthread_sigmask_location;
 
     return TRUE;
 }
@@ -731,6 +745,7 @@ void __pthread_exit_func(void) {
     /* Every thread has ended. */
     __CLIB4->__end_thread_at_exit = NULL;
     __CLIB4->__thread_take_signals_hook = NULL;
+    __CLIB4->__thread_sigmask_hook = NULL;
 
 	MutexObtain(thread_sem);
 	inf = &threads[0];

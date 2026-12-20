@@ -173,6 +173,19 @@ __take_signal_wake_f(struct _clib4 *__clib4) {
 	return FALSE;
 }
 
+/* The signal mask of the calling task: its own for a thread that
+ * pthread_create() made, the process' (__signals_blocked) for the main
+ * thread and any other task. */
+inline int *
+__current_sigmask_f(struct _clib4 *__clib4) {
+	int *mask = NULL;
+
+	if (__clib4->__thread_sigmask_hook != NULL)
+		mask = __clib4->__thread_sigmask_hook();
+
+	return mask != NULL ? mask : &__clib4->__signals_blocked;
+}
+
 /* posix/raise.c */
 extern int __raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled);
 

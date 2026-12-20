@@ -76,6 +76,7 @@ PTHREAD_LIB := \
     pthread/pthread_key_create.o \
     pthread/pthread_key_delete.o \
     pthread/pthread_kill.o \
+    pthread/pthread_sigmask.o \
     pthread/pthread_mutex_destroy.o \
     pthread/pthread_mutex_init.o \
     pthread/pthread_mutex_lock.o \

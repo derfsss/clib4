@@ -86,6 +86,7 @@ extern int sigmask(int signum);
 extern int sigblock(int signal_mask);
 extern int sigsetmask(int signal_mask);
 extern int sigprocmask(int how, const sigset_t *set, sigset_t *oset);
+extern int pthread_sigmask(int how, const sigset_t *set, sigset_t *oset);
 extern int sigsuspend(const sigset_t *mask);
 extern int sigpause(int sig_or_mask, int is_sig);
 extern int sigismember(const sigset_t *set, int sig);

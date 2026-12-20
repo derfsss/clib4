@@ -491,6 +491,8 @@ pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(voi
         inf->attr = *attr;
     else
         pthread_attr_init(&inf->attr);
+    /* The new thread starts with its creator's signal mask (POSIX). */
+    sigprocmask(SIG_BLOCK, NULL, &inf->sigmask);
     NewMinList(&inf->cleanup);
     inf->cancelstate = PTHREAD_CANCEL_ENABLE;
     inf->canceltype = PTHREAD_CANCEL_DEFERRED;

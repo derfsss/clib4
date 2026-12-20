@@ -742,6 +742,14 @@ struct _clib4 {
      * nothing. Kept last so that no existing field changes offset. */
     uint32_t (*__thread_take_signals_hook)(void);
     volatile uint32_t __thread_signals_sent;
+
+    /* Signal masks are per thread (POSIX pthread_sigmask()). libpthread sets
+     * this to a function that gives the calling thread's own mask, or NULL
+     * for the main thread and any task that is no pthread; those use
+     * __signals_blocked, the mask that signals sent to the process (alarm(),
+     * kill(), ^C) are checked against. See __current_sigmask_f(). Kept last
+     * so that no existing field changes offset. */
+    int *(*__thread_sigmask_hook)(void);
 };
 
 #ifndef __getClib4

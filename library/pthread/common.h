@@ -112,6 +112,11 @@ typedef struct {
 	 * bit n for signal n (see __thread_take_signals_hook in dos.h). */
 	volatile uint32_t pending_signals;
 
+	/* This thread's signal mask (pthread_sigmask()); the creator's at
+	 * pthread_create(). Not used for the main thread, which has the
+	 * process' mask (see __thread_sigmask_hook in dos.h). */
+	int sigmask;
+
 	/* Joiner support */
     struct MinNode join_node;     /* Node for Joiners list */
 	pthread_t join_thread_id;     /* Which thread is this one waiting to join? (0 = not waiting) */
