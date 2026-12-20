@@ -65,9 +65,17 @@ link(const char *existing_path, const char *new_path) {
 
     status = MakeLink((STRPTR) new_path, (APTR) existing_path_lock, LINK_HARD);
     if (status == DOSFALSE) {
+        LONG error = IoErr();
+
         SHOWMSG("that didn't work");
 
-        __set_errno(__translate_io_error_to_errno(IoErr()));
+        /* A file system without hard links does not know the action.
+           POSIX has no error for this; EPERM is what other systems
+           give, and what programs check for. */
+        if (error == ERROR_ACTION_NOT_KNOWN)
+            __set_errno(EPERM);
+        else
+            __set_errno(__translate_io_error_to_errno(error));
         goto out;
     }
 
