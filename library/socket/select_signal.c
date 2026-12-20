@@ -290,7 +290,7 @@ map_descriptor_sets(
 
                     /* If we can't make assumptions about the file position, then
                        this better be a pipe. */
-                    if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_CACHE_POSITION) && fib->Type != (uint32) ST_PIPEFILE) {
+                    if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_CACHE_POSITION) && NOT EXD_IS_PIPE(fib)) {
                         FreeDosObject(DOS_EXAMINEDATA, fib);
 #ifdef SOCKET_DEBUG
                         SHOWMSG("file is unusable; it is not a file system and not a pipe.");
@@ -504,6 +504,66 @@ pipe_output_room(struct _clib4 *__clib4, struct fd *fd) {
 
     return room;
 #endif
+}
+
+/* Whether a read() of this pipe read end would return at once: the pipe
+ * holds data, or every writer has closed it (end-of-file). The PIPE:
+ * handler reports the bytes held (as the read end's file size), but an
+ * empty pipe at end-of-file looks the same as one whose writer is still
+ * there, in every answer it gives except a read. So an empty pipe is read
+ * once, without waiting: ERROR_BROKEN_PIPE is end-of-file, ERROR_WOULD_BLOCK
+ * not ready, and a byte that arrived in the meantime is kept in the
+ * descriptor; read() returns it first. A read in another thread owns the
+ * descriptor meanwhile; it is then left alone, as not ready. */
+static BOOL
+pipe_input_ready(struct fd *fd) {
+    struct fd *owner = (fd->fd_Original != NULL) ? fd->fd_Original : fd;
+    struct ExamineData *fib;
+    BOOL ready = FALSE;
+    int32 mode = 0;
+    BPTR file;
+    LONG n;
+    UBYTE c;
+
+    if (owner->fd_HasHeldByte)
+        return TRUE;
+
+    file = __resolve_fd_file(owner);
+    if (file == BZERO)
+        return FALSE;
+
+    fib = ExamineObjectTags(EX_FileHandleInput, file, TAG_DONE);
+    if (fib != NULL) {
+        if (fib->FileSize > 0)
+            ready = TRUE;
+        FreeDosObject(DOS_EXAMINEDATA, fib);
+        if (ready)
+            return TRUE;
+    }
+
+    if (owner->fd_Lock != NULL && NOT MutexAttempt(owner->fd_Lock))
+        return FALSE;
+
+    if (FLAG_IS_CLEAR(owner->fd_Flags, FDF_NON_BLOCKING))
+        mode = SetBlockingMode(file, SBM_NON_BLOCKING);
+
+    SetIoErr(0);
+    n = Read(file, &c, 1);
+    if (n == 1) {
+        owner->fd_HeldByte = c;
+        owner->fd_HasHeldByte = TRUE;
+        ready = TRUE;
+    } else if (n == 0 || IoErr() == ERROR_BROKEN_PIPE) {
+        ready = TRUE;
+    }
+
+    if (mode != 0 && mode != -1)
+        SetBlockingMode(file, SBM_BLOCKING);
+
+    if (owner->fd_Lock != NULL)
+        MutexRelease(owner->fd_Lock);
+
+    return ready;
 }
 
 int
@@ -834,20 +894,20 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                                        unread data in the file, we will be able to read from it.
                                        For pipes, any data reported to be in the "file" indicates
                                        that there is something worth reading available. */
-                                    fib = ExamineObjectTags(EX_FileHandleInput, fd->fd_File, TAG_DONE);
-                                    if (fib) {
-                                        if (FLAG_IS_SET(fd->fd_Flags, FDF_CACHE_POSITION)) {
+                                    if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_CACHE_POSITION)) {
+                                        /* A pipe: data, or end-of-file */
+                                        if (pipe_input_ready(fd))
+                                            got_input = TRUE;
+                                    } else {
+                                        fib = ExamineObjectTags(EX_FileHandleInput, fd->fd_File, TAG_DONE);
+                                        if (fib) {
                                             /* Is there new data to read? */
                                             if ((ULONG) fib->FileSize > fd->fd_Position)
                                                 got_input = TRUE;
-                                        } else {
-                                            /* Does the pipe contain any data to read? */
-                                            if (fib->FileSize != 0)
-                                                got_input = TRUE;
                                         }
-                                    }
-                                    if (fib != NULL) {
-                                        FreeDosObject(DOS_EXAMINEDATA, fib);
+                                        if (fib != NULL) {
+                                            FreeDosObject(DOS_EXAMINEDATA, fib);
+                                        }
                                     }
                                 }
                             }
@@ -1022,6 +1082,12 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                                     got_input = TRUE;
                                 }
                             }
+                            /* A pipe is ready with data or at end-of-file, whether
+                             * its reads block or not. */
+                            else if (FLAG_IS_SET(fd->fd_Flags, FDF_PIPE) && i != STDIN_FILENO) {
+                                if (pipe_input_ready(fd))
+                                    got_input = TRUE;
+                            }
                             else if (FLAG_IS_SET(fd->fd_Flags, FDF_NON_BLOCKING)) {
 #ifdef SOCKET_DEBUG
                                 SHOWVALUE("FLAG_IS_SET(fd->fd_Flags, FDF_NON_BLOCKING");
@@ -1042,16 +1108,17 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                                 SHOWVALUE("FLAG_IS_SET(fd->fd_Flags, FDF_IS_INTERACTIVE");
                                 SHOWVALUE(i);
 #endif
-                                struct ExamineData *fib = ExamineObjectTags(EX_FileHandleInput, fd->fd_File, TAG_DONE);
-                                if (fib != NULL) {
-                                    if (FLAG_IS_SET(fd->fd_Flags, FDF_CACHE_POSITION)) {
+                                if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_CACHE_POSITION)) {
+                                    /* A pipe: data, or end-of-file */
+                                    if (pipe_input_ready(fd))
+                                        got_input = TRUE;
+                                } else {
+                                    struct ExamineData *fib = ExamineObjectTags(EX_FileHandleInput, fd->fd_File, TAG_DONE);
+                                    if (fib != NULL) {
                                         if ((ULONG) fib->FileSize > fd->fd_Position)
                                             got_input = TRUE;
-                                    } else {
-                                        if (fib->FileSize != 0)
-                                            got_input = TRUE;
+                                        FreeDosObject(DOS_EXAMINEDATA, fib);
                                     }
-                                    FreeDosObject(DOS_EXAMINEDATA, fib);
                                 }
                             }
                         }

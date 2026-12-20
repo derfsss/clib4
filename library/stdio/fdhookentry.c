@@ -136,6 +136,32 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
                     goto out;
                 }
 
+                /* select() took a byte from this pipe to tell data from
+                 * end-of-file: it comes first, then whatever else the pipe
+                 * holds now, without waiting for more. */
+                if (fd->fd_HasHeldByte) {
+                    int32 mode = 0;
+                    LONG more;
+
+                    fam->fam_Data[0] = (char) fd->fd_HeldByte;
+                    fd->fd_HasHeldByte = FALSE;
+                    result = 1;
+
+                    if (fam->fam_Size > 1) {
+                        if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_NON_BLOCKING))
+                            mode = SetBlockingMode(file, SBM_NON_BLOCKING);
+
+                        more = Read(file, fam->fam_Data + 1, (LONG) (fam->fam_Size - 1));
+                        if (more > 0)
+                            result += more;
+
+                        if (mode != 0 && mode != -1)
+                            SetBlockingMode(file, SBM_BLOCKING);
+                    }
+
+                    goto out;
+                }
+
                 /*
                  * PIPE: dedicated read path for POSIX-like blocking/non-blocking
                  * behavior.  On AmigaOS PIPE: device:

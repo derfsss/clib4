@@ -330,6 +330,10 @@ struct fd {
 	struct FileLockNode *		fd_LockNode;		/* Record locking: this file's node in
 													   the global lock list, as found when
 													   the lock was set; only a hint */
+	BOOL						fd_HasHeldByte;		/* fd_HeldByte was read from a pipe by
+													   select(); the next read returns it
+													   first */
+	UBYTE						fd_HeldByte;
 };
 
 /****************************************************************************/
