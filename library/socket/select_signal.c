@@ -943,13 +943,8 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                                         }
                                     }
                                 } else {
-                                    struct ExamineData *fib;
-
-                                    /* For a file we check how much data is now in the file and
-                                       compare it against the current file position. If there's
-                                       unread data in the file, we will be able to read from it.
-                                       For pipes, any data reported to be in the "file" indicates
-                                       that there is something worth reading available. */
+                                    /* A redirected standard stream that is a file, a
+                                       pipe, or a file opened by name. */
                                     if (is_stdio_file(fd)) {
                                         got_input = TRUE;
                                     } else if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_CACHE_POSITION)) {
@@ -957,15 +952,11 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                                         if (pipe_input_ready(fd))
                                             got_input = TRUE;
                                     } else {
-                                        fib = ExamineObjectTags(EX_FileHandleInput, fd->fd_File, TAG_DONE);
-                                        if (fib) {
-                                            /* Is there new data to read? */
-                                            if ((ULONG) fib->FileSize > fd->fd_Position)
-                                                got_input = TRUE;
-                                        }
-                                        if (fib != NULL) {
-                                            FreeDosObject(DOS_EXAMINEDATA, fib);
-                                        }
+                                        /* A file on a file system. POSIX: "File descriptors
+                                           associated with regular files shall always select
+                                           true for ready to read": a read returns at once,
+                                           with data or at end-of-file. */
+                                        got_input = TRUE;
                                     }
                                 }
                             }
@@ -1176,12 +1167,8 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                                     if (pipe_input_ready(fd))
                                         got_input = TRUE;
                                 } else {
-                                    struct ExamineData *fib = ExamineObjectTags(EX_FileHandleInput, fd->fd_File, TAG_DONE);
-                                    if (fib != NULL) {
-                                        if ((ULONG) fib->FileSize > fd->fd_Position)
-                                            got_input = TRUE;
-                                        FreeDosObject(DOS_EXAMINEDATA, fib);
-                                    }
+                                    /* A regular file is always ready to read (see above). */
+                                    got_input = TRUE;
                                 }
                             }
                         }
