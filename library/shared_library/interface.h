@@ -1399,6 +1399,7 @@ struct Clib4IFace {
     ssize_t (* pwritev) (int file_descriptor, const struct iovec *iov, int vec_count, off_t offset);                                                 /* 4532 */
     int (* dup3) (int file_descriptor1, int file_descriptor2, int flags);                                                                             /* 4536 */
     int (* siginterrupt) (int sig, int flag);                                                                                                        /* 4540 */
+    int (* mkfifo) (const char *path_name, mode_t mode);                                                                                             /* 4544 */
 };
 
 #ifdef __PIC__

@@ -12,8 +12,8 @@
 
 /* LockTags() with LK_ResolveSL, which tells a soft link in the last
  * component from the object it points to, needs dos.library 53.117. */
-static BOOL
-dos_reports_soft_links(void) {
+BOOL
+__dos_reports_soft_links(void) {
     struct Library *dos_base = (struct Library *) IDOS->Data.LibBase;
 
     return (BOOL) (dos_base->lib_Version > 53 ||
@@ -31,8 +31,8 @@ dos_reports_soft_links(void) {
  * Returns the length of the text, which 'target' holds with a NUL after it,
  * or -1 with errno set.
  */
-static int
-read_stored_link(struct _clib4 *__clib4, const char *name, char *target, LONG target_size) {
+int
+__read_stored_link(struct _clib4 *__clib4, const char *name, char *target, LONG target_size) {
     const char *base = (const char *) FilePart((STRPTR) name);
     size_t dir_len = (size_t) (base - name);
     char *dir_name = NULL;
@@ -187,8 +187,8 @@ readlink(const char *path_name, char *buffer, int buffer_size) {
 
     D(("reading the soft link '%s'", path_name));
 
-    if (dos_reports_soft_links())
-        length = read_stored_link(__clib4, path_name, target, PATH_MAX);
+    if (__dos_reports_soft_links())
+        length = __read_stored_link(__clib4, path_name, target, PATH_MAX);
     else
         length = read_resolved_link(__clib4, path_name, target, PATH_MAX);
 
