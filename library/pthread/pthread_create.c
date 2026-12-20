@@ -480,6 +480,7 @@ pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(voi
     _pthread_clear_threadinfo(inf);
     inf->status = THREAD_STATE_RUNNING; // Prevents another GetThreadId(NULL) from returning this slot
     inf->thread_id = threadnew;  /* Save our pthread_t ID */
+    inf->errno_value = 0;
 
     D(("pthread_create: slot %d reserved (task %p)\n", threadnew, inf->task));
     inf->start = start;

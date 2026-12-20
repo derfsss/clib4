@@ -688,6 +688,11 @@ struct _clib4 {
      * instead of returning into a program that is ending. Kept last so that
      * no existing field changes offset. */
     void (*__end_thread_at_exit)(void);
+
+    /* errno is per thread (POSIX): libpthread sets this to a function that
+     * gives the calling thread's own errno, or NULL for the main process and
+     * any task that is no pthread; those use _errno above. */
+    int *(*__thread_errno_hook)(void);
 };
 
 #ifndef __getClib4

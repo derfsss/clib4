@@ -517,6 +517,14 @@ static ThreadInfo *old_tls = NULL;
  * pthread_exit() ends it, so a pthread_join() waiting for it returns. The
  * main thread, a task this library did not create, and a thread already
  * ending return, and _exit() removes the task as before. */
+static int *__pthread_errno_location(void) {
+    ThreadInfo *inf = GetCurrentThreadInfo();
+
+    if (inf == NULL || inf == &threads[0])
+        return NULL;
+    return &inf->errno_value;
+}
+
 static void __pthread_exit_from_exit(void) {
     ThreadInfo *inf = GetCurrentThreadInfo();
 
@@ -600,6 +608,8 @@ int __pthread_init_func(void) {
 
     /* _exit() on a thread ends that thread through here (dos.h). */
     __CLIB4->__thread_exit_hook = __pthread_exit_from_exit;
+    /* errno is per thread (dos.h) */
+    __CLIB4->__thread_errno_hook = __pthread_errno_location;
 
     return TRUE;
 }
@@ -749,6 +759,9 @@ void __pthread_exit_func(void) {
         FreeSysObject(ASOT_PORT, timedTimerPort);
         timedTimerPort = NULL;
     }
+
+    /* No thread left: errno is the process's again */
+    __CLIB4->__thread_errno_hook = NULL;
 
     set_tls_register(NULL);
 }
