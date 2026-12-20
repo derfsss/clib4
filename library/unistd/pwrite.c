@@ -72,53 +72,32 @@ pwrite(int fd_num, const void *buf, size_t n, off_t off) {
 
     /* Seek to the requested offset */
     if (off != saved_pos) {
-        new_pos = ChangeFilePosition(file, off, OFFSET_BEGINNING);
-        if (new_pos == CHANGE_FILE_ERROR) {
-            /*
-             * AmigaOS ChangeFilePosition fails when seeking past EOF.
-             * POSIX: pwrite past EOF extends the file with zero-fill.
-             * Use ChangeFileSize to extend, then retry the seek.
-             *
-             * IMPORTANT: after a failed ChangeFilePosition the AmigaDOS file
-             * handle may be left in an undefined state on some filesystems
-             * Restore the position to saved_pos BEFORE
-             * calling ChangeFileSize so the handle is in a known good state.
-             */
-            file_size = GetFileSize(file);
-            if (file_size != GETPOSITION_ERROR && off >= file_size) {
-                /* Restore position first to stabilise the file handle. */
-                ChangeFilePosition(file, saved_pos, OFFSET_BEGINNING);
+        /*
+         * POSIX: a pwrite() past the end of the file leaves a gap that reads
+         * as zeros. Write them first: a handler may refuse a position past
+         * the end, or accept it and leave stale data in the gap (SFS), and
+         * ChangeFileSize() does not clear what it adds either.
+         */
+        file_size = GetFileSize(file);
+        if (file_size != GETPOSITION_ERROR && off > file_size) {
+            if (__extend_file_with_zeros(__clib4, fd, off) < 0) {
+                int error = __translate_io_error_to_errno(IoErr());
 
-                /*
-                 * ChangeFileSize returns the old file size on success, or
-                 * CHANGE_FILE_ERROR (0) on failure.  CHANGE_FILE_ERROR == 0,
-                 * so we must also consult IoErr() to distinguish a successful
-                 * call whose old size happened to be 0 from a real error —
-                 * exactly the same pattern used in ftruncate.c.
-                 */
-                int64_t cfs_result = ChangeFileSize(file, off, OFFSET_BEGINNING);
-                if (cfs_result == CHANGE_FILE_ERROR && IoErr() != OK) {
-                    fd->fd_Position = saved_pos;
-                    __fd_unlock(fd);
-                    __set_errno(__translate_io_error_to_errno(IoErr()));
-                    goto out;
-                }
-
-                new_pos = ChangeFilePosition(file, off, OFFSET_BEGINNING);
-                if (new_pos == CHANGE_FILE_ERROR && IoErr() != OK) {
-                    ChangeFilePosition(file, saved_pos, OFFSET_BEGINNING);
-                    fd->fd_Position = saved_pos;
-                    __fd_unlock(fd);
-                    __set_errno(EIO);
-                    goto out;
-                }
-            } else {
                 ChangeFilePosition(file, saved_pos, OFFSET_BEGINNING);
                 fd->fd_Position = saved_pos;
                 __fd_unlock(fd);
-                __set_errno(EINVAL);
+                __set_errno(error);
                 goto out;
             }
+        }
+
+        new_pos = ChangeFilePosition(file, off, OFFSET_BEGINNING);
+        if (new_pos == CHANGE_FILE_ERROR) {
+            ChangeFilePosition(file, saved_pos, OFFSET_BEGINNING);
+            fd->fd_Position = saved_pos;
+            __fd_unlock(fd);
+            __set_errno(EINVAL);
+            goto out;
         }
     }
 
