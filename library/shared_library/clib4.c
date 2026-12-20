@@ -331,12 +331,15 @@ copyEnvironment(struct Hook *hook, struct envHookData *ehd, struct ScanVarsMsg *
 static void
 makeEnvironment(struct _clib4 *__clib4) {
     char varbuf[8] = {0};
-    uint32 flags = 0;
+    uint32 flags = GVF_GLOBAL_ONLY;
 
     ENTER();
 
+    /* The environment holds the global (ENV:) variables. The shell's local
+       variables are added only when the local variable EXEC_IMPORT_LOCAL
+       is set: a scan without GVF_GLOBAL_ONLY covers both. */
     if (IDOS->GetVar("EXEC_IMPORT_LOCAL", varbuf, sizeof(varbuf), GVF_LOCAL_ONLY) > 0) {
-        flags = GVF_LOCAL_ONLY;
+        flags = 0;
     }
 
     __clib4->__environment = (char **) calloc(ENVIRON_SIZE, 1);
