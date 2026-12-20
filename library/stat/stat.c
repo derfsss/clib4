@@ -90,7 +90,7 @@ stat(const char *path_name, struct stat *st) {
             char channel[64];
 
             if (__fifo_channel(__clib4, path_name, channel, sizeof(channel))) {
-                __fifo_stat(st);
+                __fifo_stat(st, channel);
 
                 result = OK;
                 goto out;

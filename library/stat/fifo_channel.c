@@ -11,7 +11,7 @@
 
 /*
  * A FIFO that mkfifo() makes is a soft link whose text is the name of a
- * PIPE: channel, such as "PIPE:fifo.1a2b3c". open() opens the channel
+ * PIPE: channel, such as "PIPE:fifo.644.0.1a.2b". open() opens the channel
  * through it, and stat() reports it as a FIFO. Lock() cannot reach a
  * PIPE: channel, so this is asked only about names that Lock() fails on.
  *
@@ -40,15 +40,25 @@ out:
     return result;
 }
 
-/* What stat() and lstat() report for such a FIFO: like an end of pipe(),
- * S_IFIFO with mode 0600 and nothing buffered. */
+/* What stat() and lstat() report for such a FIFO: S_IFIFO, nothing
+ * buffered, and the mode that mkfifo() kept in the channel name
+ * ("PIPE:fifo.<octal mode>.<...>"), or 0600 if the name has none. */
 void
-__fifo_stat(struct stat *st) {
+__fifo_stat(struct stat *st, const char *channel) {
     time_t now = time(NULL);
+    mode_t mode = S_IRUSR | S_IWUSR;
+
+    if (strncasecmp(channel, "PIPE:fifo.", 10) == 0) {
+        char *end;
+        unsigned long bits = strtoul(&channel[10], &end, 8);
+
+        if (end != &channel[10] && *end == '.')
+            mode = (mode_t) bits & (S_IRWXU | S_IRWXG | S_IRWXO);
+    }
 
     memset(st, 0, sizeof(*st));
 
-    st->st_mode = S_IFIFO | S_IRUSR | S_IWUSR;
+    st->st_mode = S_IFIFO | mode;
     st->st_nlink = 1;
     st->st_blksize = PIPE_BUF;
     st->st_mtime = now;

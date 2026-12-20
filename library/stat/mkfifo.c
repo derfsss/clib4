@@ -21,7 +21,8 @@
  * The channel name is unique to this call, as a PIPE: channel keeps data
  * that nobody read after both ends are closed.
  *
- * 'mode' is not kept: a FIFO reports mode 0600, as the ends of pipe() do.
+ * The mode, less the umask, is kept in the channel name, which stat()
+ * reports it from.
  */
 int
 mkfifo(const char *path_name, mode_t mode) {
@@ -34,8 +35,6 @@ mkfifo(const char *path_name, mode_t mode) {
 
     SHOWSTRING(path_name);
     SHOWVALUE(mode);
-
-    (void) mode;
 
     __check_abort_f(__clib4);
 
@@ -73,7 +72,9 @@ mkfifo(const char *path_name, mode_t mode) {
     }
 
     ObtainSemaphore(__clib4->__pipe_semaphore);
-    snprintf(channel, sizeof(channel), "PIPE:fifo.%x.%lx.%lx", __clib4->__pipenum++, (unsigned long) getpid(),
+    snprintf(channel, sizeof(channel), "PIPE:fifo.%o.%x.%lx.%lx",
+             (unsigned) (mode & ~__clib4->__file_mode_mask & (S_IRWXU | S_IRWXG | S_IRWXO)), __clib4->__pipenum++,
+             (unsigned long) getpid(),
              (unsigned long) time(NULL));
     ReleaseSemaphore(__clib4->__pipe_semaphore);
 
