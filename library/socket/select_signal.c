@@ -887,7 +887,7 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
 
                 /* Stop if a break signal arrives. A caught signal's wake
                    (__SIGNAL_WAKE) ends the call with EINTR, not as ^C. */
-                if (result < 0 && __get_errno() == EINTR && __take_signal_wake_f(__clib4)) {
+                if (result < 0 && __get_errno() == EINTR && __interrupted_by_signal(__clib4)) {
                     SHOWMSG("interrupted by a caught signal");
                 } else if ((result < 0 && __get_errno() == EINTR) || FLAG_IS_SET(break_mask, __clib4->__break_signal_mask)) {
                     SetSignal(__clib4->__break_signal_mask, __clib4->__break_signal_mask);
@@ -1050,7 +1050,7 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                 break_mask |= __clib4->__break_signal_mask;
 
             result = __WaitSelect(total_socket_fd, socket_read_fds, socket_write_fds, socket_except_fds, (struct timeval *) timeout, &break_mask);
-            if (result < 0 && __get_errno() == EINTR && __take_signal_wake_f(__clib4)) {
+            if (result < 0 && __get_errno() == EINTR && __interrupted_by_signal(__clib4)) {
                 /* A caught signal interrupted the wait (__SIGNAL_WAKE): EINTR stands. */
                 SHOWMSG("interrupted by a caught signal");
             } else if ((result < 0 && __get_errno() == EINTR) || FLAG_IS_SET(break_mask, __clib4->__break_signal_mask)) {

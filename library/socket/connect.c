@@ -77,6 +77,11 @@ connect(int sockfd, const struct sockaddr *name, socklen_t namelen) {
 
 out:
 
+    /* Run the signals sent to this thread with pthread_kill(). A connect()
+       they interrupted goes on in the background, as POSIX describes, so
+       it is not made again. */
+    __run_thread_signals(__clib4);
+
     __check_abort_f(__clib4);
 
     __check_thread_end_f(__clib4);

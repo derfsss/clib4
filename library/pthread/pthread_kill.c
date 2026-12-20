@@ -58,6 +58,19 @@ pthread_kill(pthread_t thread, int sig) {
     if (sig == 0)
         return 0;
 
+    /* An ignored signal is discarded when it is sent (POSIX): it must not
+     * wake the thread, which would end a call it is blocked in. That is
+     * SIG_IGN, and SIG_DFL for a signal whose default action raise() does
+     * not carry out (all but SIGINT, SIGTERM, SIGKILL and SIGALRM). */
+    {
+        struct _clib4 *__clib4 = __CLIB4;
+        signal_handler_t handler = __clib4->__signal_handler_table[sig - SIGHUP];
+
+        if (handler == SIG_IGN ||
+            (handler == SIG_DFL && sig != SIGINT && sig != SIGTERM && sig != SIGKILL && sig != SIGALRM))
+            return 0;
+    }
+
     /* To the calling thread: the handler runs before pthread_kill() returns. */
     if ((struct Task *) inf->task == FindTask(NULL)) {
         raise(sig);
