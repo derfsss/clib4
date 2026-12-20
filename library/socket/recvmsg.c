@@ -37,8 +37,12 @@ recvmsg(int sockfd, struct msghdr *msg, int flags) {
     if (fd == NULL)
         goto out;
 
-    __clear_signal_wake_f(__clib4);
-    result = __recvmsg(fd->fd_Socket, msg, flags);
+    /* A signal sent to this thread with pthread_kill() that runs no handler
+       does not end the call (see __restart_after_thread_signals()). */
+    do {
+        __clear_signal_wake_f(__clib4);
+        result = __recvmsg(fd->fd_Socket, msg, flags);
+    } while (__restart_after_thread_signals(__clib4, result));
 
 out:
 

@@ -176,9 +176,15 @@ __take_signal_wake_f(struct _clib4 *__clib4) {
 /* posix/raise.c */
 extern int __raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled);
 
-/* posix/thread_signals.c: runs the signals pthread_kill() has sent to the
- * calling thread; TRUE if a handler of the program ran. */
+/* posix/thread_signals.c: run the signals pthread_kill() has sent to the
+ * calling thread. */
+#define __THREAD_SIGNALS_NONE    0 /* none was pending */
+#define __THREAD_SIGNALS_IGNORED 1 /* some ran, but no handler */
+#define __THREAD_SIGNALS_HANDLED 2 /* a handler of the program ran */
+extern int __run_thread_signals(struct _clib4 *__clib4);
 extern BOOL __deliver_thread_signals(struct _clib4 *__clib4);
+extern BOOL __restart_after_thread_signals(struct _clib4 *__clib4, int result);
+extern BOOL __interrupted_by_signal(struct _clib4 *__clib4);
 
 inline void
 __check_abort(void) {
