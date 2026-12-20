@@ -230,6 +230,28 @@ ioctl(int sockfd, int request, ... /* char *arg */) {
     __set_errno(0);
     DECLARE_SOCKETBASE_NOLAZY_R(__clib4);
 
+    /* Close-on-exec is a property of the descriptor, whatever it refers
+       to: the same flag fcntl(F_SETFD, FD_CLOEXEC) sets and clears. */
+    if (request == (int) FIOCLEX || request == (int) FIONCLEX) {
+        fd = __get_file_descriptor(__clib4, sockfd);
+        if (fd == NULL) {
+            __set_errno(EBADF);
+            goto out;
+        }
+
+        __fd_lock(fd);
+
+        if (request == (int) FIOCLEX)
+            SET_FLAG(fd->fd_Flags, FDF_CLOEXEC);
+        else
+            CLEAR_FLAG(fd->fd_Flags, FDF_CLOEXEC);
+
+        __fd_unlock(fd);
+
+        result = OK;
+        goto out;
+    }
+
     if (request != TIOCGWINSZ && request != TIOCSWINSZ) {
         if (FLAG_IS_SET(__clib4->__fd[sockfd]->fd_Flags, FDF_IS_SOCKET)) {
             assert(sockfd >= 0 && sockfd < __clib4->__num_fd);
@@ -310,8 +332,10 @@ ioctl(int sockfd, int request, ... /* char *arg */) {
                 }
             } else {
                 /* Say so rather than claim success: a caller that cannot tell
-                 * "unsupported" from "done" has no way to fall back. */
-                __set_errno(EINVAL);
+                 * "unsupported" from "done" has no way to fall back. ENOTTY
+                 * is the error POSIX gives for a request the descriptor does
+                 * not support, and the one callers test for. */
+                __set_errno(ENOTTY);
             }
 
             __fd_unlock(fd);
