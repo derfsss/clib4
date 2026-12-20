@@ -987,10 +987,9 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                         }
                     }
 
-                    if (got_input || got_output) {
-                        /* Mark one more descriptor as having input/output. */
-                        result++;
-                    }
+                    /* POSIX: the result is the number of bits set, so a
+                       descriptor ready for reading and writing counts twice. */
+                    result += (got_input ? 1 : 0) + (got_output ? 1 : 0);
 
                     if (file_read_fds != NULL && NOT got_input) {
                         FD_CLR(i, file_read_fds);
@@ -1198,8 +1197,7 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                     FD_CLR(i, file_write_fds);
                 }
 
-                if (got_input || got_output)
-                    result++;
+                result += (got_input ? 1 : 0) + (got_output ? 1 : 0);
             }
 
             /* Check for a stop signal. */
