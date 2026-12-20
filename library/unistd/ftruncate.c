@@ -75,7 +75,16 @@ int ftruncate(int file_descriptor, off_t length) {
 
     initial_position = (off_t) GetFilePosition(fd->fd_File);
 
-    if (ChangeFileSize(fd->fd_File, length, OFFSET_BEGINNING) == CHANGE_FILE_ERROR || IoErr() != OK) {
+    if (length > (off_t) fib->FileSize) {
+        /* The part added reads as zeros (POSIX). ChangeFileSize() does not
+           clear it on every file system, so the zeros are written. */
+        if (__extend_file_with_zeros(__clib4, fd, length) < 0) {
+            D(("could not extend file to size %ld", length));
+
+            __set_errno(__translate_io_error_to_errno(IoErr()));
+            goto out;
+        }
+    } else if (ChangeFileSize(fd->fd_File, length, OFFSET_BEGINNING) == CHANGE_FILE_ERROR || IoErr() != OK) {
         D(("could not reduce file to size %ld", length));
 
         __set_errno(__translate_io_error_to_errno(IoErr()));

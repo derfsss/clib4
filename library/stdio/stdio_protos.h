@@ -55,6 +55,7 @@ extern int64_t __vsprintf_hook_entry(struct _clib4 *__clib4, struct iob *string,
 extern int64_t __vsnprintf_hook_entry(struct _clib4 *__clib4, struct iob *string, struct file_action_message *fam);
 extern void __duplicate_fd(struct fd *duplicate_fd, struct fd *original_fd);
 extern int64_t __grow_file_size(struct _clib4 *__clib4, struct fd *fd, int num_bytes);
+extern int __extend_file_with_zeros(struct _clib4 *__clib4, struct fd *fd, int64_t length);
 extern int __sync_fd(struct fd *fd, int mode);
 extern int __handle_record_locking(struct _clib4 *__clib4, int cmd, struct flock *l, struct fd *fd, int *error_ptr);
 extern void __remove_fd_alias(struct _clib4 *__clib4, struct fd *fd);
