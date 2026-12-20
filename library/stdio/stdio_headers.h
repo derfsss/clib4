@@ -291,6 +291,11 @@ typedef int64_t (*file_action_fd_t)(struct _clib4 *__clib4, struct fd * fd,struc
 /* Function to be called before a file descriptor is "closed". */
 typedef void (*fd_cleanup_t)(struct _clib4 *__clib4, struct fd * fd);
 
+/* What a pipe() holds: one PIPE: buffer of this size. A buffer count of 0 in
+ * the PIPE: name would mean "no limit": writes never block and never fail,
+ * and a writer that fills the pipe until it is full uses up all memory. */
+#define PIPE_CAPACITY 65536
+
 /****************************************************************************/
 
 struct fd {
