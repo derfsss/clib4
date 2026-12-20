@@ -177,7 +177,9 @@ clib4_start(char *args, const int32 arglen, struct Library *sysbase) {
     struct Clib4IFace *iclib4 = NULL;
     struct DOSIFace *idos;
 
-    int rc = -1;
+    /* RETURN_FAIL, as _main() returns when start-up fails: -1 is RunCommand()'s
+       own failure value, which the shell would report as its own error. */
+    int rc = RETURN_FAIL;
     void *old_r13 = r13;
 
     struct Process *me;
