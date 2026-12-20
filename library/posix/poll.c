@@ -265,6 +265,11 @@ __poll(struct pollfd *fds, nfds_t nfds, int timeout, uint32_t *signals) {
     /* Map the poll() file descriptor list in the select() data structures. */
     max_fd = map_poll_spec(fds, nfds, &read_descs, &write_descs, &except_descs, &stdin_set_raw);
 
+    /* An fd_set holds no descriptor at or above FD_SETSIZE (FD_SET() leaves
+       those out), and select() rejects an nfds above FD_SETSIZE. */
+    if (max_fd >= FD_SETSIZE)
+        max_fd = FD_SETSIZE - 1;
+
     /* Map the poll() timeout value in the select() timeout structure. */
     pTimeout = map_timeout(timeout, &stime);
 
