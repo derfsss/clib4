@@ -606,7 +606,10 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
                        (SFS). So neither is asked: the position is kept here
                        and the handle waits at the end of the file (see
                        resume_position(), which writes the zeros). */
-                    if (new_position > current_position) {
+                    /* Forward, or anywhere while a position past the end
+                       is pending (the handle is then at the end). */
+                    if (new_position > current_position ||
+                        FLAG_IS_SET(position_owner(fd)->fd_Flags, FDF_BEYOND_END)) {
                         if (NOT fib_is_valid)
                             file_size = GetFileSize(file);
 
