@@ -26,6 +26,7 @@ _msgrcv(int qid, void *msg, size_t mlen, long mtype, int flags) {
     int nbytes;
     struct msqid_ds *qi;
     struct WProc *wp;
+    BOOL waited = FALSE;
 
     if (!msg) {
         __set_errno(EFAULT);
@@ -96,7 +97,8 @@ _msgrcv(int qid, void *msg, size_t mlen, long mtype, int flags) {
         }
         ReleaseSemaphore(qi->Lock);
     } else {
-        __set_errno(EIDRM);
+        /* Removed while this call waited on it, or never a valid id */
+        __set_errno(waited ? EIDRM : EINVAL);
     }
 
     if (wp) {
@@ -104,6 +106,7 @@ _msgrcv(int qid, void *msg, size_t mlen, long mtype, int flags) {
         SuspendTask(wp->T, 0);
         /* Try to follow exec autodoc and free resources in the same thread that allocated them when possible. */
         FreeSysObject(ASOT_NODE, wp);
+        waited = TRUE;
         goto redo;
     }
 

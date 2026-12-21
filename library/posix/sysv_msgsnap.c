@@ -78,7 +78,7 @@ _msgsnap(int qid, void *qbuf, size_t blen, long mtype) {
         }
         ReleaseSemaphore(qi->Lock);
     } else {
-        ret = EIDRM;
+        __set_errno(EINVAL);   /* not a valid id */
     }
 
     RETURN(ret);

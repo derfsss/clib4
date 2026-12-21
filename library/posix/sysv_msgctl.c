@@ -71,7 +71,7 @@ _msgctl(int qid, int cmd, struct msqid_ds *buf) {
         if (qi)
             ReleaseSemaphore(qi->Lock);
     } else {
-        __set_errno(EIDRM);
+        __set_errno(EINVAL);   /* not a valid id */
     }
     IPCUnlock(&res->msgcx.keymap);
 

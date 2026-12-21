@@ -52,7 +52,7 @@ _shmdt(const void *shmaddr) {
             }
         }
     } else {
-        __set_errno(EIDRM);
+        __set_errno(EINVAL);   /* not a valid id */
     }
     /* Unlock */
     IPCUnlock(&res->shmcx.keymap);

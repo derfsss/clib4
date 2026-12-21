@@ -127,7 +127,7 @@ _semctl(int semid, int semnum, int cmd, union semun aun) {
                 __set_errno(EINVAL);
         }
     } else {
-        ret = EIDRM;
+        __set_errno(EINVAL);   /* not a valid id */
     }
     /* Unlock */
     IPCUnlock(&res->semcx.keymap);

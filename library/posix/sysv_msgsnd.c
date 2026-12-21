@@ -18,6 +18,7 @@ _msgsnd(int qid, const void *msg, size_t mlen, int flags) {
     size_t bleft;
     struct Msg *m, *lm;
     struct WProc *wp;
+    BOOL waited = FALSE;
 
     SHOWVALUE(qid);
     SHOWPOINTER(msg);
@@ -90,7 +91,8 @@ redo: /* Retry after waiting for queue to not be full. */
         }
         ReleaseSemaphore(qi->Lock);
     } else {
-        __set_errno(EIDRM);
+        /* Removed while this call waited on it, or never a valid id */
+        __set_errno(waited ? EIDRM : EINVAL);
     }
 
     if (wp) {
@@ -98,6 +100,7 @@ redo: /* Retry after waiting for queue to not be full. */
         SuspendTask(wp->T, 0);
         /* Try to follow exec autodoc and free resources in the same thread that allocated them when possible. */
         FreeSysObject(ASOT_NODE, wp);
+        waited = TRUE;
         goto redo;
     }
 
