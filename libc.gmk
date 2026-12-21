@@ -50,6 +50,8 @@ C_BYTESWAP := \
 
 C_CTYPE := \
 	ctype/ctype_.o \
+	ctype/ctype_locale.o \
+	ctype/sb_charsets.o \
 	ctype/isalnum.o \
 	ctype/isalpha.o \
 	ctype/isascii.o \
@@ -1059,7 +1061,7 @@ C_LIB := \
 	stdlib/strtoll_l.o \
 	stdlib/strtoul_l.o \
 	stdlib/strtoull_l.o \
-	ctype/ctype_.o \
+	ctype/ctype_ptr.o \
 	math/fpu_control.o \
 	time/tzname.o \
 	unistd/getopt.o \

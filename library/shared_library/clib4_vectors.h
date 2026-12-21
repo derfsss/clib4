@@ -1226,6 +1226,7 @@ static void *CLIB4_VECTORS[] = {
         (void *) (siginterrupt),                          /* 4540 */
         (void *) (mkfifo),                                /* 4544 */
         (void *) (accept4),                               /* 4548 */
+        (void *) (__get_ctype_table),                     /* 4552 */
 
         (void *)-1
 };
