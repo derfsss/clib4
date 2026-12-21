@@ -195,6 +195,15 @@ readlink(const char *path_name, char *buffer, int buffer_size) {
     if (length < 0)
         goto out;
 
+    /* A FIFO that mkfifo() made is a soft link to a PIPE: channel inside,
+       but stat() and lstat() report a FIFO, and readlink() of a FIFO fails
+       with EINVAL */
+    if (length > 5 && strncasecmp(target, "PIPE:", 5) == 0 && strchr(&target[5], '/') == NULL) {
+        __set_errno_r(__clib4, EINVAL);
+        length = -1;
+        goto out;
+    }
+
     text = target;
 
     if (__clib4->__unix_path_semantics) {

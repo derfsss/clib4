@@ -105,8 +105,23 @@ utimensat(int fd, const char *path, const struct timespec times[2], int flags) {
         }
 
         /* Set date */
-        if (SetDate(path, &ds0))
+        if (SetDate(path, &ds0)) {
             result = 0;
+        } else {
+            struct stat fifo_st;
+
+            /* A FIFO that mkfifo() made keeps no dates: they read as now */
+            switch (__fifo_metadata(__clib4, path, &fifo_st)) {
+                case 1:
+                    if (times == NULL)
+                        result = 0;
+                    else
+                        __set_errno_r(__clib4, EPERM);
+                    break;
+                case 2:
+                    break;
+            }
+        }
     }
     else {
         struct ExamineData *dh;

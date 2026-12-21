@@ -6,6 +6,10 @@
 #include "dirent_headers.h"
 #endif /* _DIRENT_HEADERS_H */
 
+#ifndef _STAT_HEADERS_H
+#include "stat_headers.h"
+#endif /* _STAT_HEADERS_H */
+
 static struct Node *
 find_by_name(struct List *list, const char *name) {
     struct Node *result = NULL;
@@ -128,9 +132,21 @@ opendir(const char *path_name) {
 
         dh->dh_DirLock = Lock((STRPTR) path_name, SHARED_LOCK);
         if (dh->dh_DirLock == BZERO) {
+            LONG error = IoErr();
+            char channel[64];
+
             SHOWMSG("couldn't get a lock on it");
 
-            __set_errno(__translate_access_io_error_to_errno(IoErr()));
+            /* A FIFO that mkfifo() made, or a name below one: Lock() cannot
+               reach its PIPE: channel. Neither is a directory. */
+            if (error == ERROR_ACTION_NOT_KNOWN &&
+                (__fifo_channel(__clib4, path_name, channel, sizeof(channel)) ||
+                 __fifo_in_path(__clib4, path_name))) {
+                __set_errno(ENOTDIR);
+                goto out;
+            }
+
+            __set_errno(__translate_access_io_error_to_errno(error));
             goto out;
         }
 

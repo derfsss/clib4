@@ -161,6 +161,10 @@ __open_r(struct _clib4 *__clib4, const char *path_name, int open_flag, ... /* mo
 
             path_name = fifo_name;
             is_fifo = TRUE;
+        } else if (IoErr() == ERROR_ACTION_NOT_KNOWN && __fifo_in_path(__clib4, path_name)) {
+            /* A name below a FIFO: the FIFO is not a directory */
+            __set_errno(ENOTDIR);
+            goto out;
         }
     }
 

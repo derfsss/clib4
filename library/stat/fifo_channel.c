@@ -65,3 +65,72 @@ __fifo_stat(struct stat *st, const char *channel) {
     st->st_atime = now;
     st->st_ctime = now;
 }
+
+/* TRUE if a name before the last one in 'name' (an AmigaDOS name) is a FIFO
+ * that mkfifo() made: the whole name then reaches into its PIPE: channel,
+ * where "fifo/sub" would name a channel of its own. POSIX: ENOTDIR, as for
+ * any other file used as a directory. Asked only about names that Lock()
+ * fails on with ERROR_ACTION_NOT_KNOWN, as it does on a PIPE: name. errno
+ * and IoErr() are left as they were. */
+BOOL
+__fifo_in_path(struct _clib4 *__clib4, const char *name) {
+    char prefix[PATH_MAX];
+    char channel[64];
+    const char *colon = strchr(name, ':');
+    size_t start = (colon != NULL) ? (size_t) (colon - name) + 1 : 0;
+    size_t length = strlen(name);
+    size_t i;
+
+    if (length >= sizeof(prefix))
+        return FALSE;
+
+    for (i = start + 1; i < length; i++) {
+        if (name[i] != '/' || name[i - 1] == '/')
+            continue;
+
+        memcpy(prefix, name, i);
+        prefix[i] = '\0';
+
+        if (__fifo_channel(__clib4, prefix, channel, sizeof(channel)))
+            return TRUE;
+    }
+
+    return FALSE;
+}
+
+/* For chmod(), chown() and the utime() family. A FIFO that mkfifo() made
+ * is a soft link to a PIPE: channel; AmigaOS sets the protection, owner and
+ * dates of a link's target, here that channel, where SetOwnerInfo() waits
+ * for ever and the others fail. Nothing can keep them for the FIFO.
+ *
+ * Returns 0 if 'name' is neither such a FIFO nor a name below one: the
+ * caller goes on as for any name. Returns 1 for a FIFO, with what stat()
+ * reports for it in *st: the call succeeds if it asks for no change from
+ * that, and fails with EPERM otherwise. Returns 2, with errno set to
+ * ENOTDIR, for a name below a FIFO. */
+int
+__fifo_metadata(struct _clib4 *__clib4, const char *name, struct stat *st) {
+    char channel[64];
+    BPTR lock;
+    int result = 0;
+
+    lock = Lock((STRPTR) name, SHARED_LOCK);
+    if (lock != BZERO) {
+        UnLock(lock);
+        goto out;
+    }
+    if (IoErr() != ERROR_ACTION_NOT_KNOWN)
+        goto out;
+
+    if (__fifo_channel(__clib4, name, channel, sizeof(channel))) {
+        __fifo_stat(st, channel);
+        result = 1;
+    } else if (__fifo_in_path(__clib4, name)) {
+        __set_errno_r(__clib4, ENOTDIR);
+        result = 2;
+    }
+
+out:
+
+    return result;
+}

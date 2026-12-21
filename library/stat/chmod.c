@@ -55,7 +55,22 @@ chmod(const char *path_name, mode_t mode) {
     status = SetProtection((STRPTR) path_name, (LONG) protection);
 
     if (status == DOSFALSE) {
-        __set_errno_r(__clib4, __translate_io_error_to_errno(IoErr()));
+        LONG error = IoErr();
+        struct stat fifo_st;
+
+        /* A FIFO that mkfifo() made keeps the mode it was made with */
+        switch (__fifo_metadata(__clib4, path_name, &fifo_st)) {
+            case 1:
+                if ((mode & 07777) == (fifo_st.st_mode & 07777))
+                    result = OK;
+                else
+                    __set_errno_r(__clib4, EPERM);
+                goto out;
+            case 2:
+                goto out;
+        }
+
+        __set_errno_r(__clib4, __translate_io_error_to_errno(error));
         goto out;
     }
 

@@ -34,6 +34,8 @@ extern int __read_stored_link(struct _clib4 *__clib4, const char *name, char *ta
 
 /* stat/fifo_channel.c: the PIPE: channel behind a FIFO that mkfifo() made */
 extern BOOL __fifo_channel(struct _clib4 *__clib4, const char *name, char *channel, size_t channel_size);
+extern BOOL __fifo_in_path(struct _clib4 *__clib4, const char *name);
+extern int __fifo_metadata(struct _clib4 *__clib4, const char *name, struct stat *st);
 extern void __fifo_stat(struct stat *st, const char *channel);
 
 /****************************************************************************/
