@@ -195,6 +195,7 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
     BOOL is_stdio = FALSE;
     BOOL is_nil = FALSE;
     BOOL fd_locked = FALSE;
+    BOOL thread_ending = FALSE;
     BPTR file;
 
     __check_abort_f(__clib4);
@@ -332,7 +333,42 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
                                 break;
                             }
                             /* result < 0: no data yet — wait 50 ms then retry */
-                            WaitForChar(file, 50000);
+                            if (WaitForChar(file, 50000) == DOSFALSE) {
+                                /* Still nothing. Let go of the descriptor for a tick,
+                                   so that other threads can use it meanwhile
+                                   (fcntl(), fstat(), aio_cancel(), close()): a reader
+                                   could wait for data for ever. close() frees the
+                                   descriptor's lock, holding the stdio lock all the
+                                   while, so the lock is taken again under the stdio
+                                   lock, and only while the descriptor is still the
+                                   same open file. Otherwise the read ends with EBADF. */
+                                __fd_unlock(fd);
+                                fd_locked = FALSE;
+                                Delay(1);
+                                /* The program is ending and this is one of its
+                                   threads: it ends (below, holding no lock)
+                                   instead of waiting for data that may never come. */
+                                if (__clib4->__end_thread_at_exit != NULL &&
+                                    (struct Task *) __clib4->self != FindTask(NULL)) {
+                                    thread_ending = TRUE;
+                                    fam->fam_Error = EINTR;
+                                    result = EOF;
+                                    restore_mode = FALSE;
+                                    break;
+                                }
+                                __stdio_lock(__clib4);
+                                if (FLAG_IS_SET(fd->fd_Flags, FDF_IN_USE) && __resolve_fd_file(fd) == file) {
+                                    __fd_lock(fd);
+                                    fd_locked = TRUE;
+                                }
+                                __stdio_unlock(__clib4);
+                                if (!fd_locked) {
+                                    fam->fam_Error = EBADF;
+                                    result = EOF;
+                                    restore_mode = FALSE;
+                                    break;
+                                }
+                            }
 
                             __check_abort_f(__clib4);
                             /* Signals pthread_kill() sent this thread run here; a handler counts. */
@@ -992,6 +1028,9 @@ out:
 
     if (fam->fam_Action == file_action_close)
         __stdio_unlock(__clib4);
+
+    if (thread_ending)
+        __check_thread_end_f(__clib4);
 
     SHOWVALUE(result);
 
