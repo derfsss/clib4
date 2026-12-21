@@ -10,6 +10,10 @@
 #include "string_headers.h"
 #endif /* _STRING_HEADERS_H */
 
+#ifndef _STAT_HEADERS_H
+#include "stat_headers.h"
+#endif /* _STAT_HEADERS_H */
+
 struct dirent *
 readdir(DIR *directory_pointer) {
     struct dirent *result = NULL;
@@ -144,8 +148,12 @@ readdir(DIR *directory_pointer) {
                     dh->dh_DirectoryEntry.d_namlen = strlcpy(dh->dh_DirectoryEntry.d_name, dh->dh_FileInfo->Name,
                                                              NAME_MAX + 1);
                     dh->dh_DirectoryEntry.d_reclen = sizeof(struct dirent);
+                    /* A FIFO that mkfifo() made is a soft link to a PIPE:
+                       channel; lstat() reports it as a FIFO, and so does
+                       d_type. The directory was examined with EXF_LINK, so
+                       the link's text is at hand. */
                     if (EXD_IS_SOFTLINK(dh->dh_FileInfo))
-                        dh->dh_DirectoryEntry.d_type = DT_LNK;
+                        dh->dh_DirectoryEntry.d_type = __fifo_link_text(dh->dh_FileInfo->Link) ? DT_FIFO : DT_LNK;
                     else if (EXD_IS_FILE(dh->dh_FileInfo))
                         dh->dh_DirectoryEntry.d_type = DT_REG;
                     else if (EXD_IS_PIPE(dh->dh_FileInfo))

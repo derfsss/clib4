@@ -9,6 +9,15 @@
 #include <time.h>
 #include <limits.h>
 
+/* TRUE if 'text', the text of a soft link, names a PIPE: channel the way
+ * mkfifo() stores it ("PIPE:" and a name with no '/'): the link is then a
+ * FIFO. */
+BOOL
+__fifo_link_text(const char *text) {
+    return (BOOL) (text != NULL && strncasecmp(text, "PIPE:", 5) == 0 && text[5] != '\0' &&
+                   strchr(&text[5], '/') == NULL);
+}
+
 /*
  * A FIFO that mkfifo() makes is a soft link whose text is the name of a
  * PIPE: channel, such as "PIPE:fifo.644.0.1a.2b". open() opens the channel
@@ -29,7 +38,7 @@ __fifo_channel(struct _clib4 *__clib4, const char *name, char *channel, size_t c
         goto out;
 
     length = __read_stored_link(__clib4, name, channel, (LONG) channel_size);
-    if (length > 5 && strncasecmp(channel, "PIPE:", 5) == 0 && strchr(&channel[5], '/') == NULL)
+    if (length > 5 && __fifo_link_text(channel))
         result = TRUE;
 
 out:
