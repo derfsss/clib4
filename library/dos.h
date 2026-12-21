@@ -799,9 +799,11 @@ struct _clib4 {
      * layout everywhere. Kept last so that no existing field changes offset. */
     volatile uint32 __reap_tracked;
 
-    /* Counts the signals delivered to a handler of this program. A call
-     * that waits in a loop (a blocking pipe read or write) notes it before
-     * it waits and fails with EINTR when it has changed. */
+    /* Count the signals delivered to a handler of this program: all of
+     * them (select() and poll() fail with EINTR after any), and those whose
+     * handler was installed without SA_RESTART (a blocking pipe read or
+     * write fails with EINTR only after one of those, and starts again
+     * after the others). A call that waits notes them before it waits. */
     volatile uint32_t __signals_caught;
 
     /* Set by raise() when it has sent the main task __SIGNAL_WAKE after
@@ -851,6 +853,7 @@ struct _clib4 {
      * instead of returning into a program that is ending. Kept last so that
      * no existing field changes offset. */
     void (*__end_thread_at_exit)(void);
+    volatile uint32_t __signals_interrupting;
 };
 
 /* The ticks in CC, the record of a task that is not running now: read again

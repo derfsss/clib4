@@ -112,9 +112,14 @@ __raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled) {
             }
             else {
                 if (*handler != NULL) {
+                    /* Read before the call: SA_RESETHAND clears the action */
+                    BOOL restart = (__clib4->action_array[sig].sa_flags & SA_RESTART) != 0;
+
                     SHOWMSG("Calling the handler");
                     (*handler)(sig);
                     __clib4->__signals_caught++;
+                    if (!restart)
+                        __clib4->__signals_interrupting++;
 
                     if (handled != NULL)
                         *handled = TRUE;
