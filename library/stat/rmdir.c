@@ -61,7 +61,7 @@ rmdir(const char *path_name) {
     if (fib == NULL) {
         SHOWMSG("couldn't examine it");
 
-        __set_errno_r(__clib4, __translate_io_error_to_errno(IoErr()));
+        __set_errno_r(__clib4, __translate_access_io_error_to_errno(IoErr()));
         goto out;
     }
 
@@ -82,7 +82,7 @@ rmdir(const char *path_name) {
     if (status == DOSFALSE) {
         SHOWMSG("that didn't work");
 
-        __set_errno_r(__clib4, __translate_io_error_to_errno(IoErr()));
+        __set_errno_r(__clib4, __translate_access_io_error_to_errno(IoErr()));
         goto out;
     }
 
