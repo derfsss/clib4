@@ -45,27 +45,31 @@ _msgrcv(int qid, void *msg, size_t mlen, long mtype, int flags) {
     }
     IPCUnlock(&res->msgcx.keymap);
     if (qi) {
-        prev = 0;
-        m = qi->msg_first;
-        if (mtype > 0) {
-            while (m) {
-                if (m->Type == mtype) {
-                    break;
-                }
-                prev = m;
-                m = m->Next;
-            }
-        } else if (mtype < 0) {
-            mtype = -mtype;
-            while (m) {
-                if (m->Type <= mtype) {
-                    break;
-                }
-                prev = m;
-                m = m->Next;
-            }
+        /* msgtyp 0: the first message. > 0: the first of that type. < 0: the
+         * first of the lowest type that is not above -msgtyp. */
+        struct Msg *p;
+
+        for (p = 0, m = qi->msg_first; m != NULL; p = m, m = m->Next) {
+            if (mtype == 0 || m->Type == mtype)
+                break;
         }
-        if (m) {
+        if (mtype < 0) {
+            struct Msg *best = NULL, *best_prev = NULL;
+
+            for (p = 0, m = qi->msg_first; m != NULL; p = m, m = m->Next) {
+                if (m->Type <= -mtype && (best == NULL || m->Type < best->Type)) {
+                    best = m;
+                    best_prev = p;
+                }
+            }
+            m = best;
+            p = best_prev;
+        }
+        prev = p;
+        if (m && m->Size > mlen && !(flags & MSG_NOERROR)) {
+            /* Too long: the message stays where it is */
+            __set_errno(E2BIG);
+        } else if (m) {
             if (prev) { /* Remove message from queue. */
                 prev->Next = m->Next;
             } else {
@@ -74,20 +78,17 @@ _msgrcv(int qid, void *msg, size_t mlen, long mtype, int flags) {
             if (qi->msg_last == m) {
                 qi->msg_last = prev;
             }
-            nbytes = sizeof(int32) + ((m->Size <= mlen) ? m->Size : mlen);
-            if ((m->Size <= mlen) || (flags & IPC_NOERROR)) {
-                CopyMem(&m->Type, msg, nbytes);
-                qi->msg_cbytes -= m->Size;
-                qi->msg_qnum--;
-                qi->msg_lrpid = SELFPID;
-                FreeVec(m);
-                ret = 0;
-                /* Message read, now wake all processes waiting to write. */
-                WakeList(qi->WList);
-                qi->msg_perm.mode &= ~MSG_SENDWAIT;
-            } else {
-                __set_errno(E2BIG);
-            }
+            nbytes = (m->Size <= mlen) ? m->Size : mlen;
+            /* The type, then the text (cut to mlen with MSG_NOERROR) */
+            CopyMem(&m->Type, msg, sizeof(int32) + nbytes);
+            qi->msg_cbytes -= m->Size;
+            qi->msg_qnum--;
+            qi->msg_lrpid = SELFPID;
+            FreeVec(m);
+            ret = nbytes;
+            /* Message read, now wake all processes waiting to write. */
+            WakeList(qi->WList);
+            qi->msg_perm.mode &= ~MSG_SENDWAIT;
         } else if (!(flags & IPC_NOWAIT)) {
             /* Schedule wait for messages. */
             wp = RequestWakeup(qi->RList);
