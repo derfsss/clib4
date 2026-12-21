@@ -481,23 +481,31 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
                             ObtainSemaphore(&append_lock_res->appendLock);
                     }
 
-                    /* Make sure that if we get a value of -1 out of Seek() to check whether this was an error or a numeric overflow. */
-                    int64_t position = ChangeFilePosition(file, 0, OFFSET_END);
-                    if (position != CHANGE_FILE_ERROR) {
-                        if (FLAG_IS_SET(fd->fd_Flags, FDF_CACHE_POSITION)) {
-                            fd->fd_Position = GetFilePosition(file);
-                            if (fd->fd_Position == GETPOSITION_ERROR) {
-                                D(("seek to end of file failed; ioerr=%ld", IoErr()));
+                    /* A pipe, a socket and a console have no end to seek to:
+                       O_APPEND has no effect there (POSIX). */
+                    if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_PIPE | FDF_IS_SOCKET | FDF_IS_INTERACTIVE)) {
+                        /* Make sure that if we get a value of -1 out of Seek() to check whether this was an error or a numeric overflow. */
+                        int64_t position = ChangeFilePosition(file, 0, OFFSET_END);
+                        if (position != CHANGE_FILE_ERROR) {
+                            if (FLAG_IS_SET(fd->fd_Flags, FDF_CACHE_POSITION)) {
+                                fd->fd_Position = GetFilePosition(file);
+                                if (fd->fd_Position == GETPOSITION_ERROR) {
+                                    D(("seek to end of file failed; ioerr=%ld", IoErr()));
 
-                                fam->fam_Error = __translate_io_error_to_errno(IoErr());
-                                goto out;
+                                    fam->fam_Error = __translate_io_error_to_errno(IoErr());
+                                    goto out;
+                                }
                             }
-                        }
-                    } else {
-                        D(("seek to end of file failed; ioerr=%ld", IoErr()));
+                        } else if (IoErr() == ERROR_IS_PIPE) {
+                            /* A PIPE: channel opened by name: the handler
+                               refuses the seek this way */
+                            SHOWMSG("no file position to move");
+                        } else {
+                            D(("seek to end of file failed; ioerr=%ld", IoErr()));
 
-                        fam->fam_Error = __translate_io_error_to_errno(IoErr());
-                        goto out;
+                            fam->fam_Error = __translate_io_error_to_errno(IoErr());
+                            goto out;
+                        }
                     }
                 }
 
