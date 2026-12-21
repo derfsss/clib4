@@ -12,6 +12,10 @@
 
 #include <sys/time.h>
 
+#ifndef _STAT_HEADERS_H
+#include "stat_headers.h"
+#endif /* _STAT_HEADERS_H */
+
 int
 utimes(const char *name, const struct timeval *tvp) {
     struct name_translation_info path_name_nti;
@@ -57,7 +61,21 @@ utimes(const char *name, const struct timeval *tvp) {
     }
 
     if (!SetDate((STRPTR) name, &ds)) {
-        __set_errno_r(__clib4, __translate_io_error_to_errno(IoErr()));
+        LONG error = IoErr();
+        struct stat fifo_st;
+
+        /* A FIFO that mkfifo() made keeps no dates: they read as now */
+        switch (__fifo_metadata(__clib4, name, &fifo_st)) {
+            case 1:
+                if (tvp == NULL)
+                    return 0;
+                __set_errno_r(__clib4, EPERM);
+                return -1;
+            case 2:
+                return -1;
+        }
+
+        __set_errno_r(__clib4, __translate_io_error_to_errno(error));
         return -1;
     }
 

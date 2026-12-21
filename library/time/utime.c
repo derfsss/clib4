@@ -6,6 +6,10 @@
 #include "utime_headers.h"
 #endif /* _UTIME_HEADERS_H */
 
+#ifndef _STAT_HEADERS_H
+#include "stat_headers.h"
+#endif /* _STAT_HEADERS_H */
+
 int
 utime(const char *path_name, const struct utimbuf *times) {
     struct name_translation_info path_name_nti;
@@ -55,8 +59,24 @@ utime(const char *path_name, const struct utimbuf *times) {
 
     status = SetDate((STRPTR) path_name, &ds);
     if (status == DOSFALSE) {
+        LONG error = IoErr();
+        struct stat fifo_st;
+
         SHOWMSG("SetData failed.");
-        __set_errno_r(__clib4, __translate_io_error_to_errno(IoErr()));
+
+        /* A FIFO that mkfifo() made keeps no dates: they read as now */
+        switch (__fifo_metadata(__clib4, path_name, &fifo_st)) {
+            case 1:
+                if (times == NULL)
+                    result = OK;
+                else
+                    __set_errno_r(__clib4, EPERM);
+                goto out;
+            case 2:
+                goto out;
+        }
+
+        __set_errno_r(__clib4, __translate_io_error_to_errno(error));
         goto out;
     }
 

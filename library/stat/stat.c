@@ -95,6 +95,12 @@ stat(const char *path_name, struct stat *st) {
                 result = OK;
                 goto out;
             }
+
+            /* A name below such a FIFO */
+            if (__fifo_in_path(__clib4, path_name)) {
+                __set_errno_r(__clib4, ENOTDIR);
+                goto out;
+            }
         }
 
         /* NIL: and handlers such as CON: cannot be locked, but exist. */

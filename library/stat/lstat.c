@@ -82,6 +82,13 @@ lstat(const char *path_name, struct stat *st) {
     if (file_lock == BZERO && link_length < 0) {
         LONG error = IoErr();
 
+        /* A name below a FIFO that mkfifo() made: the FIFO is not a
+           directory */
+        if (error == ERROR_ACTION_NOT_KNOWN && __fifo_in_path(__clib4, path_name)) {
+            __set_errno_r(__clib4, ENOTDIR);
+            goto out;
+        }
+
         /* NIL: and handlers such as CON: cannot be locked, but exist. */
         if (__examine_device_name(path_name, error, &device_info)) {
             __convert_file_info_to_stat(NULL, &device_info, st);
@@ -104,6 +111,13 @@ lstat(const char *path_name, struct stat *st) {
             __fifo_stat(st, channel);
 
             result = OK;
+            goto out;
+        }
+
+        /* A name below such a FIFO: the file system reports the link it
+           met on the way (SFS does), and the FIFO is not a directory */
+        if (__fifo_in_path(__clib4, path_name)) {
+            __set_errno_r(__clib4, ENOTDIR);
             goto out;
         }
 

@@ -6,6 +6,10 @@
 #include "unistd_headers.h"
 #endif /* _UNISTD_HEADERS_H */
 
+#ifndef _STAT_HEADERS_H
+#include "stat_headers.h"
+#endif /* _STAT_HEADERS_H */
+
 int chown(const char *path_name, uid_t owner, gid_t group) {
     struct name_translation_info path_name_nti;
     struct DevProc *dvp = NULL;
@@ -46,6 +50,24 @@ int chown(const char *path_name, uid_t owner, gid_t group) {
         if (path_name_nti.is_root) {
             __set_errno(EACCES);
             goto out;
+        }
+    }
+
+    /* A FIFO that mkfifo() made: SetOwnerInfo() would follow its link
+       and wait in the PIPE: handler for ever. Its owner reads as 0. */
+    {
+        struct stat fifo_st;
+
+        switch (__fifo_metadata(__clib4, path_name, &fifo_st)) {
+            case 1:
+                if ((owner == (uid_t) -1 || owner == fifo_st.st_uid) &&
+                    (group == (gid_t) -1 || group == fifo_st.st_gid))
+                    result = OK;
+                else
+                    __set_errno(EPERM);
+                goto out;
+            case 2:
+                goto out;
         }
     }
 
