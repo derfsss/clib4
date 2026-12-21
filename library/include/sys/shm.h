@@ -7,33 +7,11 @@
 
 __BEGIN_DECLS
 
-#define IPC_CREAT   001000
-#define IPC_EXCL    002000
-#define IPC_NOWAIT  004000
-#define IPC_NOERROR 010000
-
 /* Modeflags for extra things. */
 #define SHM_CLEAR       001000    /* shm segment has never been attached */
 #define IPC_DELETE      002000   /* resource is scheduled to be deleted */
 #define MSG_SENDWAIT    004000 /* message queue is full (waiting on send) */
 #define MSG_RECVWAIT    010000 /* message queue is empty (waiting on recv) */
-
-#define IPC_RMID 1
-#define IPC_SET 2
-#define IPC_STAT 3
-
-#define IPC_PRIVATE ((key_t)0x80000000L)
-
-struct ipc_perm
-{
-    uint16_t uid;  /* Owner's UID.  Matches UID/GID types in dos/dos.h */
-    uint16_t gid;  /* Owner's GID */
-    uint16_t cuid; /* Creator's UID */
-    uint16_t cgid; /* Creator's GID */
-    uint32_t mode; /* Protection flags. */
-    uint32_t seq;  /* Sequence no. */
-    key_t key;     /* IPC key */
-};
 
 /* Shared memory */
 
@@ -139,11 +117,12 @@ extern int _shmdt(const void *shmaddr);
 extern int _shmget(key_t key, size_t size, int shmflg);
 extern int _shmids(int *buf, size_t nids, size_t *pnids);
 
-#define shmat(a, b, c)  _shmat(a, b, c)
-#define shmctl(a, b, c) _shmctl(a, b, c)
-#define shmdt(a)        _shmdt(a)
-#define shmget(a, b, c) _shmget(a, b, c)
-#define shmids(a, b, c) _shmids(a, b, c)
+/* The same functions by their POSIX names (stubs on the same vectors) */
+extern void *shmat(int shmid, const void *shmaddr, int shmflg);
+extern int shmctl(int shmid, int cmd, struct shmid_ds *buf);
+extern int shmdt(const void *shmaddr);
+extern int shmget(key_t key, size_t size, int shmflg);
+extern int shmids(int *buf, size_t nids, size_t *pnids);
 
 __END_DECLS
 

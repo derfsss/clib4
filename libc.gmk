@@ -1062,6 +1062,7 @@ C_LIB := \
 	stdlib/strtoul_l.o \
 	stdlib/strtoull_l.o \
 	ctype/ctype_ptr.o \
+	posix/semctl.o \
 	math/fpu_control.o \
 	time/tzname.o \
 	unistd/getopt.o \

@@ -8,6 +8,8 @@
 #include <features.h>
 /* Get common definition of System V style IPC.  */
 #include <sys/ipc.h>
+/* struct semid_ds, union semun and the semctl() commands */
+#include <sys/shm.h>
 #include <time.h>
 
 /* The following System V style IPC functions implement a semaphore
@@ -35,13 +37,14 @@ extern long int _semids(long int *buf, uint32_t nids, long unsigned int *idcnt);
 extern int _semtimedop(int semid, const struct sembuf *ops, int nops, struct timespec *to);
 #endif
 
-#define semctl(a, b, c, d)     _semctl(a, b, c, d)
-#define semget(a, b, c)        _semget(a, b, c)
-#define semop(a, b, c)         _semop(a, b, c)
-#define semids(a, b, c)        _semids(a, b, c)
+/* The same functions by their POSIX names. semctl() takes its fourth
+ * argument, a union semun, only for the commands that use it. */
+extern int semctl(int semid, int semnum, int cmd, ...);
+extern int semget(key_t key, int nsems, int flags);
+extern int semop(int semid, struct sembuf *ops, size_t nops);
+extern long int semids(long int *buf, uint32_t nids, long unsigned int *idcnt);
 #ifdef __USE_GNU
-#undef semtimedop
-#define semtimedop(a, b, c, d) _semtimedop(a, b, c, d)
+extern int semtimedop(int semid, struct sembuf *ops, size_t nops, const struct timespec *to);
 #endif
 
 __END_DECLS

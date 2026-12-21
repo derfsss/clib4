@@ -23,12 +23,13 @@ extern int _msgsnd(int msqid, const void *msgp, size_t msgsz, int msgflg);
 extern int _msgsnap(int msqid, void *buf, size_t bufsz, long msgtyp);
 extern int _msgids(int *buf, size_t nids, size_t  *pnids);
 
-#define msgctl(a, b, c)         _msgctl(a, b, c)
-#define msgget(a, b)            _msgget(a, b)
-#define msgrcv(a, b, c, d, e)   _msgrcv(a, b, c, d, e)
-#define msgsnd(a, b, c, d)      _msgsnd(a, b, c, d)
-#define msgsnap(a, b, c, d)     _msgsnap(a, b, c, d)
-#define msgids(a, b, c)         _msgids(a, b, c)
+/* The same functions by their POSIX names (stubs on the same vectors) */
+extern int msgctl(int msqid, int cmd, struct msqid_ds *buf);
+extern int msgget(key_t key, int msgflg);
+extern ssize_t msgrcv(int msqid, void *msgp, size_t msgsz, long msgtyp, int msgflg);
+extern int msgsnd(int msqid, const void *msgp, size_t msgsz, int msgflg);
+extern int msgsnap(int msqid, void *buf, size_t bufsz, long msgtyp);
+extern int msgids(int *buf, size_t nids, size_t *pnids);
 
 __END_DECLS
 
