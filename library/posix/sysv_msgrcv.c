@@ -84,6 +84,7 @@ _msgrcv(int qid, void *msg, size_t mlen, long mtype, int flags) {
             qi->msg_cbytes -= m->Size;
             qi->msg_qnum--;
             qi->msg_lrpid = SELFPID;
+            qi->msg_rtime = time(NULL);
             FreeVec(m);
             ret = nbytes;
             /* Message read, now wake all processes waiting to write. */

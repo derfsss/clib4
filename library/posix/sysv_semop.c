@@ -141,6 +141,7 @@ redo:
                     WakeList(sa[n].nList);
                 }
             }
+            si->sem_otime = time(NULL);
             ret = 0;
         }
         ReleaseSemaphore(si->Lock);

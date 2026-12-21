@@ -54,6 +54,8 @@ _msgctl(int qid, int cmd, struct msqid_ds *buf) {
                 if (buf != NULL && buf->msg_qbytes > 0) {
                     /* TODO: Check permissions. */
                     qi->msg_qbytes = buf->msg_qbytes;
+                    IPCSetPerm(&qi->msg_perm, &buf->msg_perm);
+                    qi->msg_ctime = time(NULL);
                     ret = 0;
                 } else
                     __set_errno(buf ? EINVAL : EFAULT);

@@ -21,6 +21,7 @@ shm_construct(int key, int flags) {
         si->shm_perm.mode = (flags & 0777) | SHM_CLEAR;
         si->shm_perm.key = key;
         si->shm_segsz = 0;
+        si->shm_ctime = time(NULL);
     }
     return si;
 }

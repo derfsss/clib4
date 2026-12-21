@@ -25,7 +25,7 @@ static void *msg_construct(int key, int flags) {
         qi->msg_cbytes = 0;
         qi->msg_qnum = 0;
         qi->msg_qbytes = DEFAULT_QSIZE;
-        qi->msg_ctime = 0; /* XXX Should be set to "now" */
+        qi->msg_ctime = time(NULL);
         qi->Lock = AllocSysObjectTags(ASOT_SEMAPHORE, TAG_DONE);
         qi->WList = AllocSysObjectTags(ASOT_LIST, ASOLIST_Min, TRUE, TAG_DONE);
         qi->RList = AllocSysObjectTags(ASOT_LIST, ASOLIST_Min, TRUE, TAG_DONE);

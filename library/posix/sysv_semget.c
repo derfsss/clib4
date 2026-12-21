@@ -53,6 +53,7 @@ static struct semid_ds *sem_construct(int key, int flags) {
         si->sem_perm.key = key;
         si->sem_nsems = 0;
         si->sem_binary = 0;
+        si->sem_ctime = time(NULL);
         si->Lock = AllocSysObject(ASOT_SEMAPHORE, TAG_DONE);
         if (si->Lock == NULL) {
             FreeVec(si);

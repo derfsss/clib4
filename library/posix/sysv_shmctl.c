@@ -39,8 +39,14 @@ _shmctl(int shmid, int cmd, struct shmid_ds *cbuf) {
                     __set_errno(EFAULT);
                 }
                 break;
-            case IPC_SET: /* Silently ignore. */
-                ret = 0;
+            case IPC_SET:
+                if (cbuf) {
+                    IPCSetPerm(&si->shm_perm, &cbuf->shm_perm);
+                    si->shm_ctime = time(NULL);
+                    ret = 0;
+                } else {
+                    __set_errno(EFAULT);
+                }
                 break;
             case IPC_RMID:
                 si->flags |= SHMFLG_DeleteMe;

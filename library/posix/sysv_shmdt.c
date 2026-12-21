@@ -56,6 +56,7 @@ _shmdt(const void *shmaddr) {
         }
 
         si->shm_nattach--;
+        si->shm_dtime = time(NULL);
         if (si->shm_nattach == 0 && (si->flags & SHMFLG_DeleteMe)) {
             res->shmcx.totshm -= si->shm_segsz;
             IPCRmId(&res->shmcx.keymap, id, (void (*)(struct IPCGeneric *)) shm_destroy);
