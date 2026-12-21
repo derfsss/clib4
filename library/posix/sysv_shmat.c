@@ -26,6 +26,7 @@ _shmat(int shmid, const void *prefadds, int flags) {
         /* Disallow attaching if marked for deletion? */
         if (prefadds == NULL || prefadds == si->shm_amp) {
             si->shm_nattach++;
+            si->shm_atime = time(NULL);
             addr = si->shm_amp;
             if (si->shm_perm.mode & SHM_CLEAR) {
                 /* Clear memory first time it is attached. Could use utility.library/ClearMem instead. */

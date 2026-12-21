@@ -21,6 +21,7 @@ shm_construct(int key, int flags) {
         si->shm_perm.mode = (flags & 0777) | SHM_CLEAR;
         si->shm_perm.key = key;
         si->shm_segsz = 0;
+        si->shm_ctime = time(NULL);
     }
     return si;
 }
@@ -48,27 +49,29 @@ _shmget(key_t key, size_t size, int flags) {
     struct Clib4Resource *res = (APTR) OpenResource(RESOURCE_NAME);
     IPCLock(&res->shmcx.keymap);
 
-    if ((size + res->shmcx.totshm) < res->shmcx.shmmax) {
-        id = GetIPCKeyId(&res->shmcx.keymap, key, flags, (void *(*)(int, int)) shm_construct);
-        if (id >= 0) {
-            si = GetIPCById(&res->shmcx.keymap, id);
-            if (si && !si->shm_amp) {
+    id = GetIPCKeyId(&res->shmcx.keymap, key, flags, (void *(*)(int, int)) shm_construct);
+    if (id >= 0) {
+        si = GetIPCById(&res->shmcx.keymap, id);
+        if (si && !si->shm_amp) {
+            /* Made just now: its memory, within the machine-wide budget */
+            if (size + res->shmcx.totshm < res->shmcx.shmmax)
                 si->shm_amp = AllocVecTags(size, AVT_Type, MEMF_SHARED, TAG_DONE);
-                if (si->shm_amp) {
-                    res->shmcx.totshm += size;
-                    si->shm_segsz = size;
-                } else {
-                    IPCRmId(&res->shmcx.keymap, id, (void (*)(struct IPCGeneric *)) shm_destroy);
-                    __set_errno(ENOMEM);
-                    id = -1;
-                }
+            if (si->shm_amp) {
+                res->shmcx.totshm += size;
+                si->shm_segsz = size;
+            } else {
+                IPCRmId(&res->shmcx.keymap, id, (void (*)(struct IPCGeneric *)) shm_destroy);
+                __set_errno(ENOMEM);
+                id = -1;
             }
-        } else {
-            __set_errno(-id);
+        } else if (si && size > si->shm_segsz) {
+            /* POSIX: an existing segment smaller than the size asked for */
+            __set_errno(EINVAL);
             id = -1;
         }
     } else {
-        __set_errno(ENOMEM);
+        __set_errno(-id);
+        id = -1;
     }
 
     IPCUnlock(&res->shmcx.keymap);

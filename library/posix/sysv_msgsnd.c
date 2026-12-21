@@ -71,6 +71,7 @@ redo: /* Retry after waiting for queue to not be full. */
                 /* Update counters */
                 qi->msg_qnum++;
                 qi->msg_cbytes += mlen;
+                qi->msg_stime = time(NULL);
 
                 /* Signal waiting tasks. */
                 WakeList(qi->RList);

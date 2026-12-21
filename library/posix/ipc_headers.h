@@ -104,5 +104,13 @@ extern int IPCids(struct IPCIdKeyMap *m, int32 *idbuf, uint32 idblen, uint32 *id
 #define    IPCERRNO    (((struct IFPrivate *)IFPRIVATE(Self))->ErrNo)
 #define    SELFPID    (((struct Process *)(FindTask(0)))->pr_ProcessID)
 
+/* IPC_SET: the owner and the permission bits of an object come from FROM. */
+static inline void
+IPCSetPerm(struct ipc_perm *to, const struct ipc_perm *from) {
+    to->uid = from->uid;
+    to->gid = from->gid;
+    to->mode = (to->mode & ~0777) | (from->mode & 0777);
+}
+
 #endif
 

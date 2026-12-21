@@ -52,8 +52,13 @@ _semctl(int semid, int semnum, int cmd, union semun aun) {
                     __set_errno(EFAULT);
                 }
                 break;
-            case IPC_SET: /* Silently ignore. */
-                ret = 0;
+            case IPC_SET:
+                if (aun.buf) {
+                    IPCSetPerm(&si->sem_perm, &aun.buf->sem_perm);
+                    ret = 0;
+                } else {
+                    __set_errno(EFAULT);
+                }
                 break;
             case IPC_RMID:
                 /* semop() works under the set's lock alone. No new one can
@@ -138,6 +143,9 @@ _semctl(int semid, int semnum, int cmd, union semun aun) {
             default:
                 __set_errno(EINVAL);
         }
+        /* A change of the set: its last-change time (it is gone after IPC_RMID) */
+        if (ret == 0 && (cmd == IPC_SET || cmd == SETVAL || cmd == SETALL))
+            si->sem_ctime = time(NULL);
     } else {
         __set_errno(EINVAL);   /* not a valid id */
     }

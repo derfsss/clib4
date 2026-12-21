@@ -34,25 +34,37 @@ _shmdt(const void *shmaddr) {
     struct Clib4Resource *res = (APTR) OpenResource(RESOURCE_NAME);
     IPCLock(&res->shmcx.keymap);
     si = GetIPCByP(&res->shmcx.keymap, (int (*)(void *, void *)) addrcmp, shmaddr, &id);
+
+    /* This process' attachment at that address, from its tracking table. An
+     * attachment made while the table was full is not in it: then the
+     * segment's count is all there is to go by. */
+    int slot = -1;
     if (si) {
+        for (int s = 0; s < __SHM_TRACKING_MAX; s++) {
+            if (__clib4->__shm_tracking[s].addr == shmaddr && __clib4->__shm_tracking[s].id == id) {
+                slot = s;
+                break;
+            }
+        }
+    }
+
+    if (si && si->shm_nattach > 0 && (slot >= 0 || __clib4->__shm_tracking_count >= __SHM_TRACKING_MAX)) {
+        if (slot >= 0) {
+            __clib4->__shm_tracking[slot].id = -1;
+            __clib4->__shm_tracking[slot].addr = NULL;
+            __clib4->__shm_tracking_count--;
+        }
+
         si->shm_nattach--;
+        si->shm_dtime = time(NULL);
         if (si->shm_nattach == 0 && (si->flags & SHMFLG_DeleteMe)) {
             res->shmcx.totshm -= si->shm_segsz;
             IPCRmId(&res->shmcx.keymap, id, (void (*)(struct IPCGeneric *)) shm_destroy);
         }
         ret = 0;
-
-        /* Remove from per-process tracking table */
-        for (int s = 0; s < __SHM_TRACKING_MAX; s++) {
-            if (__clib4->__shm_tracking[s].addr == shmaddr) {
-                __clib4->__shm_tracking[s].id = -1;
-                __clib4->__shm_tracking[s].addr = NULL;
-                __clib4->__shm_tracking_count--;
-                break;
-            }
-        }
     } else {
-        __set_errno(EINVAL);   /* not a valid id */
+        /* Not the start of a segment this process has attached */
+        __set_errno(EINVAL);
     }
     /* Unlock */
     IPCUnlock(&res->shmcx.keymap);
