@@ -88,7 +88,10 @@ redo: /* Retry after waiting for queue to not be full. */
         } else if (!(flags & IPC_NOWAIT)) {
             /* Suspend until space available. */
             wp = RequestWakeup(qi->WList);
-            qi->msg_perm.mode |= MSG_SENDWAIT;
+            if (wp != NULL)
+                qi->msg_perm.mode |= MSG_SENDWAIT;
+            else
+                __set_errno(ENOMEM);
         } else {
             __set_errno(EAGAIN);
         }
@@ -102,11 +105,13 @@ redo: /* Retry after waiting for queue to not be full. */
     }
 
     if (wp) {
-        /* Suspend self. */
-        SuspendTask(wp->T, 0);
-        /* Try to follow exec autodoc and free resources in the same thread that allocated them when possible. */
-        FreeSysObject(ASOT_NODE, wp);
+        int why = WaitList(wp);
+
         waited = TRUE;
+        if (why != IPC_WAIT_WOKEN && IPCWaitInterrupted(why)) {
+            RETURN(-1);
+            return -1;
+        }
         goto redo;
     }
 

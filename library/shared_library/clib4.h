@@ -61,6 +61,9 @@ struct Clib4Resource {
      * append comes in between (POSIX). Not taken for pipes, sockets and
      * consoles, whose writes can wait. */
     struct SignalSemaphore  appendLock;
+    /* Guards the wait lists of the SysV semaphores and message queues (see
+     * WakeList() in posix/sysv_idkey.c). Taken after an object's lock. */
+    struct SignalSemaphore  ipcWaitLock;
 };
 
 struct Clib4Node {

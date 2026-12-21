@@ -93,7 +93,10 @@ _msgrcv(int qid, void *msg, size_t mlen, long mtype, int flags) {
         } else if (!(flags & IPC_NOWAIT)) {
             /* Schedule wait for messages. */
             wp = RequestWakeup(qi->RList);
-            qi->msg_perm.mode |= MSG_RECVWAIT;
+            if (wp != NULL)
+                qi->msg_perm.mode |= MSG_RECVWAIT;
+            else
+                __set_errno(ENOMEM);
         } else {
             __set_errno(ENOMSG);
         }
@@ -104,11 +107,13 @@ _msgrcv(int qid, void *msg, size_t mlen, long mtype, int flags) {
     }
 
     if (wp) {
-        /* Suspend self. */
-        SuspendTask(wp->T, 0);
-        /* Try to follow exec autodoc and free resources in the same thread that allocated them when possible. */
-        FreeSysObject(ASOT_NODE, wp);
+        int why = WaitList(wp);
+
         waited = TRUE;
+        if (why != IPC_WAIT_WOKEN && IPCWaitInterrupted(why)) {
+            RETURN(-1);
+            return -1;
+        }
         goto redo;
     }
 

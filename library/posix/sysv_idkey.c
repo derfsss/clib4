@@ -335,66 +335,183 @@ IPCids(struct IPCIdKeyMap *m, int32 *idbuf, uint32 idblen, uint32 *idcnt) {
 }
 
 /*
- * How many ticks a waiter that reads as crashed gets before it counts as dead. A task
- * being looked at by whoever may close it reads the same for a moment and then goes on,
- * and it would stay suspended for ever if it were passed over.
+ * Waiting on an empty or full queue, or on a semaphore.
+ *
+ * The waiter puts a node on the object's list (RequestWakeup(), with the
+ * object's lock held), lets the lock go and waits for its own signal
+ * (WaitList()). A waker, holding the object's lock, takes every node off
+ * the list and signals its task (WakeList()); the waiter then looks again.
+ * A signal sent before the waiter waits is not lost, so the waker never
+ * waits for the waiter.
+ *
+ * A signal that can interrupt the call (^C, SIGALRM, kill(), raise() or
+ * pthread_kill()) also ends the wait. The waiter takes its node off the list
+ * first, so no handler runs and no thread ends while it is on one, and the
+ * call then fails with EINTR if a handler ran (IPCWaitInterrupted()).
+ *
+ * The lists are guarded by ipcWaitLock, so a waiter can leave its list
+ * without the object's lock (the object may be gone). An object is freed
+ * only after WakeList() has emptied its lists.
  */
-#define WAKE_CRASHED_TICKS 5
 
-/* Support for waiting on an empty/full queue. {{{*/
-void
-WakeList(struct MinList *ml) {
-    struct WProc *wp;
-    int32 pri;
+static struct SignalSemaphore *
+ipc_wait_lock(void) {
+    struct Clib4Resource *res = (APTR) OpenResource(RESOURCE_NAME);
 
-    wp = (struct WProc *) RemHead((struct List *) ml);
-    if (wp) {
-        while (wp) {
-            int crashed = 0;
-
-            /* A waiter that will never suspend is not waited for, or this would spin with the lock held. */
-            while (wp->T->tc_State != TS_SUSPENDED && wp->T->tc_State != TS_REMOVED && crashed <= WAKE_CRASHED_TICKS) {
-                if (wp->T->tc_State == TS_CRASHED) {
-                    crashed++;
-                    Delay(1);
-                    continue;
-                }
-                Reschedule();
-            }
-            if (wp->T->tc_State == TS_SUSPENDED)
-                RestartTask(wp->T, 0);
-            /* Do not free nodes here. They are freed by the tasks which allocated then. */
-            wp = (struct WProc *) RemHead((struct List *) ml);
-        }
-    }
+    return &res->ipcWaitLock;
 }
 
+void
+WakeList(struct MinList *ml) {
+    struct SignalSemaphore *lock = ipc_wait_lock();
+    struct WProc *wp;
+
+    ObtainSemaphore(lock);
+    while ((wp = (struct WProc *) RemHead((struct List *) ml)) != NULL) {
+        wp->Queued = FALSE;
+        Signal(wp->T, 1UL << wp->SigBit);
+    }
+    ReleaseSemaphore(lock);
+}
+
+/* NULL if no signal or memory was left for the wait */
 struct WProc *
 RequestWakeup(struct MinList *ml) {
+    struct SignalSemaphore *lock = ipc_wait_lock();
     struct WProc *wp;
+    int8 sig;
+
+    sig = AllocSignal(-1);
+    if (sig == -1)
+        return NULL;
     wp = AllocSysObjectTags(ASOT_NODE,
                             ASONODE_Size, sizeof(struct WProc),
                             ASONODE_Min, TRUE,
                             TAG_DONE);
-    wp->T = FindTask(0);
-    AddTail((struct List *) ml, (struct Node *) wp);
-    return (wp);
-}
-
-void
-CancelWakeup(struct MinList *ml) {
-    struct WProc *wp;
-    wp = (struct WProc *) RemTail((struct List *) ml);
-    if (wp) {
-        FreeSysObject(ASOT_NODE, wp);
+    if (wp == NULL) {
+        FreeSignal(sig);
+        return NULL;
     }
+    wp->T = FindTask(NULL);
+    wp->SigBit = sig;
+    wp->Queued = TRUE;
+    ObtainSemaphore(lock);
+    AddTail((struct List *) ml, (struct Node *) wp);
+    ReleaseSemaphore(lock);
+    return wp;
 }
 
-void
+/* The signals that can interrupt a wait of the calling task */
+static uint32
+ipc_interrupt_mask(struct _clib4 *__clib4) {
+    return SIGBREAKF_CTRL_C | __clib4->_interrupting_alarm_signal | __kill_wake_mask(__clib4) | __SIGNAL_WAKE;
+}
+
+/* What interrupts the wait, given the signals received: IPC_WAIT_WOKEN for
+ * nothing. A signal kill() left that is not blocked counts; it is raised
+ * only later, once off the list, as its default action may end the program. */
+static int
+ipc_interrupt(struct _clib4 *__clib4, uint32 signals) {
+    if (__clib4->__kill_pending != 0 && (struct Task *) __clib4->self == FindTask(NULL) &&
+        (__clib4->__kill_pending & ~(uint32) (__clib4->__signals_blocked | __clib4->local_signals_blocked)) != 0)
+        return IPC_WAIT_KILL;
+    if (signals & SIGBREAKF_CTRL_C)
+        return IPC_WAIT_BREAK;
+    if (signals & __clib4->_interrupting_alarm_signal)
+        return IPC_WAIT_ALARM;
+    if (signals & __SIGNAL_WAKE)
+        return IPC_WAIT_THREAD;
+    return IPC_WAIT_WOKEN;
+}
+
+/* Waits for the wake of wp, or a signal that can interrupt the call. The
+ * node is off its list and freed on return. */
+int
 WaitList(struct WProc *wp) {
-    /* Suspend self. */
-    SuspendTask(wp->T, 0);
-    /* Try to follow exec autodoc and free resources in the same thread that allocated them when possible. */
+    struct _clib4 *__clib4 = __CLIB4;
+    uint32 wake = 1UL << wp->SigBit;
+    uint32 mask = wake | ipc_interrupt_mask(__clib4);
+    uint32 signals;
+    int why;
+
+    for (;;) {
+        why = ipc_interrupt(__clib4, 0);
+        if (why != IPC_WAIT_WOKEN)
+            break;
+        signals = Wait(mask);
+        /* An interruption first: a wake that came with it is not lost to
+         * anyone (WakeList() wakes all), and the call looks again unless a
+         * handler ran. */
+        why = ipc_interrupt(__clib4, signals);
+        if (why != IPC_WAIT_WOKEN || (signals & wake))
+            break;
+        /* kill_wake alone: looked at above */
+    }
+
+    if (why != IPC_WAIT_WOKEN) {
+        struct SignalSemaphore *lock = ipc_wait_lock();
+
+        ObtainSemaphore(lock);
+        if (wp->Queued) {
+            Remove((struct Node *) wp);
+            wp->Queued = FALSE;
+        }
+        ReleaseSemaphore(lock);
+    }
+    /* Off the list: no wake can come any more. Drop one that came while leaving. */
+    SetSignal(0, wake);
+    FreeSignal(wp->SigBit);
     FreeSysObject(ASOT_NODE, wp);
+    return why;
+}
+
+/* For a wait that looks again every tick (semtimedop()): what interrupts it
+ * now, without waiting. The signals looked at are taken, as Wait() would. */
+int
+IPCPollInterrupt(void) {
+    struct _clib4 *__clib4 = __CLIB4;
+    uint32 mask = ipc_interrupt_mask(__clib4);
+
+    return ipc_interrupt(__clib4, SetSignal(0, mask) & mask);
+}
+
+/* After WaitList() or IPCPollInterrupt() returned why, with no IPC lock held
+ * and the call's own records put right: delivers the signal. TRUE (errno
+ * EINTR) if the call is to fail with EINTR, which it does when a handler
+ * ran, for ^C and for SIGALRM. FALSE if it is to look again (the signal was
+ * ignored, blocked or had no effect). semop() and msgsnd()/msgrcv() are never
+ * restarted after a handler, SA_RESTART or not. */
+BOOL
+IPCWaitInterrupted(int why) {
+    struct _clib4 *__clib4 = __CLIB4;
+    BOOL interrupted = FALSE;
+
+    switch (why) {
+        case IPC_WAIT_KILL:
+            interrupted = __kill_deliver(__clib4, 0, TRUE);
+            break;
+        case IPC_WAIT_ALARM:
+            /* Its handler has run; a kill() that came with it is raised too */
+            __kill_deliver(__clib4, 0, TRUE);
+            interrupted = TRUE;
+            break;
+        case IPC_WAIT_THREAD:
+            interrupted = __deliver_thread_signals(__clib4) || __take_signal_wake_f(__clib4);
+            break;
+        case IPC_WAIT_BREAK:
+            /* The exit ends the program's other threads with ^C: one ends here */
+            __check_thread_end_f(__clib4);
+            /* Left set for the break check, which raises SIGINT (or ends the
+             * program for an exit on another thread) */
+            SetSignal(SIGBREAKF_CTRL_C, SIGBREAKF_CTRL_C);
+            __check_abort_f(__clib4);
+            interrupted = TRUE;
+            break;
+        default:
+            break;
+    }
+    if (interrupted)
+        __set_errno_r(__clib4, EINTR);
+    return interrupted;
 }
 

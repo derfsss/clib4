@@ -26,6 +26,7 @@ __semop_timed(int semid, const struct sembuf *ops, int nops, const struct timesp
     struct timespec deadline = {0, 0};
     BOOL poll_again, timed_out = FALSE;
     BOOL waited = FALSE;
+    int why = IPC_WAIT_WOKEN; /* what ended the last wait */
 
     SHOWVALUE(semid);
     SHOWPOINTER(ops);
@@ -71,6 +72,12 @@ redo:
             sa[n].semncnt--;
         }
         zW = nW = 0;
+        /* The wait was interrupted: no longer waiting, the signal is
+         * delivered with the set's lock let go */
+        if (why != IPC_WAIT_WOKEN) {
+            ReleaseSemaphore(si->Lock);
+            goto interrupted;
+        }
         /* The operations are done in order, as one: each is tested against
          * the values the ones before it leave. So each is made as soon as
          * it passes, and if a later one cannot be done, the ones made are
@@ -99,8 +106,11 @@ redo:
                         nW = 1;
                         if (timeout != NULL)
                             poll_again = TRUE;
-                        else
-                            wp = RequestWakeup(sa[n].nList);
+                        else if ((wp = RequestWakeup(sa[n].nList)) == NULL) {
+                            sa[n].semncnt--;
+                            nW = 0;
+                            __set_errno(ENOMEM);
+                        }
                     }
                     break;
                 }
@@ -113,8 +123,11 @@ redo:
                         zW = 1;
                         if (timeout != NULL)
                             poll_again = TRUE;
-                        else
-                            wp = RequestWakeup(sa[n].zList);
+                        else if ((wp = RequestWakeup(sa[n].zList)) == NULL) {
+                            sa[n].semzcnt--;
+                            zW = 0;
+                            __set_errno(ENOMEM);
+                        }
                     }
                     break;
                 }
@@ -147,11 +160,13 @@ redo:
         ReleaseSemaphore(si->Lock);
     } else {
         /* Removed while this call waited on it, or never a valid id */
+        if (why != IPC_WAIT_WOKEN)
+            goto interrupted;
         __set_errno(waited ? EIDRM : EINVAL);
     }
 
     if (wp) {
-        WaitList(wp);
+        why = WaitList(wp);
         waited = TRUE;
         goto redo;
     }
@@ -159,12 +174,26 @@ redo:
     if (poll_again) {
         struct timespec now;
 
+        why = IPCPollInterrupt();
+        if (why != IPC_WAIT_WOKEN) {
+            waited = TRUE;
+            goto redo;
+        }
         Delay(1);
         clock_gettime(CLOCK_MONOTONIC, &now);
         if (now.tv_sec > deadline.tv_sec ||
             (now.tv_sec == deadline.tv_sec && now.tv_nsec >= deadline.tv_nsec))
             timed_out = TRUE;   /* one last look, then EAGAIN */
         waited = TRUE;
+        goto redo;
+    }
+    goto out;
+
+interrupted:
+    /* EINTR if a handler ran; otherwise look again (or EIDRM if the set
+     * has gone meanwhile) */
+    if (!IPCWaitInterrupted(why)) {
+        why = IPC_WAIT_WOKEN;
         goto redo;
     }
 

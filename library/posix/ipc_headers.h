@@ -72,11 +72,23 @@ struct TimeoutCx {
     volatile int Status;
 };
 
-/* Wait-queue support */
+/* Wait-queue support: a task waiting on a semaphore or message queue. The
+ * node and its signal belong to the waiter; WakeList() takes the node off
+ * its list and signals the task. */
 struct WProc {
     struct MinNode head;
     struct Task *T;
+    int8 SigBit;  /* the waiter's wake signal */
+    BOOL Queued;  /* on its list (under ipcWaitLock) */
 };
+
+/* Why WaitList() returned: woken (IPC_WAIT_WOKEN), or a signal that may
+ * interrupt the call, delivered with IPCWaitInterrupted() */
+#define IPC_WAIT_WOKEN  0
+#define IPC_WAIT_BREAK  1 /* ^C, or the exit ending this thread */
+#define IPC_WAIT_ALARM  2 /* SIGALRM: its handler has run on the timer task */
+#define IPC_WAIT_KILL   3 /* a signal kill() left pending */
+#define IPC_WAIT_THREAD 4 /* a wake from raise() or pthread_kill() */
 
 struct Clib4Resource;
 
@@ -88,8 +100,9 @@ struct sembuf;
 extern int __semop_timed(int semid, const struct sembuf *ops, int nops, const struct timespec *timeout);
 extern void WakeList(struct MinList *ml);
 extern struct WProc *RequestWakeup(struct MinList *ml);
-extern void WaitList(struct WProc *wp);
-extern void CancelWakeup(struct MinList *ml);
+extern int WaitList(struct WProc *wp);
+extern int IPCPollInterrupt(void);
+extern BOOL IPCWaitInterrupted(int why);
 extern int GetIPCKeyId(struct IPCIdKeyMap *m, key_t key, int flags, void *(*Construct)(int, int));
 extern void IPCMapUninit(struct IPCIdKeyMap *m);
 extern void IPCMapInit(struct IPCIdKeyMap *m);
