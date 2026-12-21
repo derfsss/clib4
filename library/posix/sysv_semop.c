@@ -49,6 +49,10 @@ redo:
             sa[n].semncnt--;
         }
         zW = nW = 0;
+        /* The operations are done in order, as one: each is tested against
+         * the values the ones before it leave. So each is made as soon as
+         * it passes, and if a later one cannot be done, the ones made are
+         * taken back before returning or waiting. */
         for (i = 0; i < nops; i++) {
             n = ops[i].sem_num;
             if (n < 0 || n >= si->sem_nsems) {
@@ -87,13 +91,18 @@ redo:
                     break;
                 }
             }
+            sa[n].semval += ops[i].sem_op;
         }
-        if (i == nops) { /* All operations ok. Now we do the actual modification of the values. */
+        if (i < nops) { /* Not done: take back the operations made */
+            int k;
+
+            for (k = i - 1; k >= 0; k--)
+                sa[ops[k].sem_num].semval -= ops[k].sem_op;
+        } else { /* All operations done: record them and wake whoever waits */
             mypid = SELFPID;
             for (i = 0; i < nops; i++) {
                 n = ops[i].sem_num;
                 t = ops[i].sem_op;
-                sa[n].semval += t;
                 sa[n].sempid = mypid;
                 if (ops[i].sem_flg & SEM_UNDO) {
                     ui->Adj[n] -= t;
