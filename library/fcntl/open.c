@@ -37,6 +37,7 @@ __open_r(struct _clib4 *__clib4, const char *path_name, int open_flag, ... /* mo
     APTR fd_lock;
     LONG is_file_system = FALSE;
     LONG open_mode = MODE_OLDFILE;
+    BOOL truncate_file = FALSE;
     BPTR lock = BZERO, dir_lock = BZERO;
     BPTR handle = BZERO;
     BOOL create_new_file = FALSE;
@@ -50,7 +51,6 @@ __open_r(struct _clib4 *__clib4, const char *path_name, int open_flag, ... /* mo
     BOOL is_fifo = FALSE;
     char fifo_name[96];
     mode_t create_mode = 0;
-    LONG old_protection = -1;
 
     /* The permissions of a file that O_CREAT makes: the mode argument, less
        this process' file mode creation mask (POSIX). They are set when the
@@ -227,19 +227,18 @@ __open_r(struct _clib4 *__clib4, const char *path_name, int open_flag, ... /* mo
                     goto out;
                 }
 
-                if (FLAG_IS_SET(fib->Protection, EXDF_NO_WRITE) ||
-                    FLAG_IS_SET(fib->Protection, EXDF_NO_DELETE)) {
+                if (FLAG_IS_SET(fib->Protection, EXDF_NO_WRITE)) {
                     SHOWMSG("this object is not write enabled");
 
                     __set_errno(EACCES);
                     goto out;
                 }
 
-                /* MODE_NEWFILE replaces the file, and the new one would get
-                   the default protection: keep the old one to put back. */
-                old_protection = (LONG) fib->Protection;
-
-            	open_mode = MODE_NEWFILE;
+                /* Truncated through the new handle once it is open: the
+                   file stays the same file, with its protection and its
+                   other open descriptors. MODE_NEWFILE would need it to
+                   itself (EBUSY while it is open elsewhere) and replace it. */
+                truncate_file = (access_mode != O_RDONLY && EXD_IS_FILE(fib));
 
                 UnLock(lock);
                 lock = BZERO;
@@ -293,6 +292,16 @@ __open_r(struct _clib4 *__clib4, const char *path_name, int open_flag, ... /* mo
 
             UnLock(dir_lock);
             dir_lock = BZERO;
+
+            /* POSIX: O_TRUNC empties a regular file opened for writing, with
+               or without O_CREAT; not one that is write protected */
+            truncate_file = FLAG_IS_SET(open_flag, O_TRUNC) && access_mode != O_RDONLY && EXD_IS_FILE(fib);
+            if (truncate_file && FLAG_IS_SET(fib->Protection, EXDF_NO_WRITE)) {
+                SHOWMSG("this object is not write enabled");
+
+                __set_errno(EACCES);
+                goto out;
+            }
         }
         open_mode = MODE_OLDFILE;
     }
@@ -319,6 +328,20 @@ __open_r(struct _clib4 *__clib4, const char *path_name, int open_flag, ... /* mo
             }
 
             goto out;
+        }
+
+        /* Set only for an existing object that Lock() and examine found to
+           be a plain file. A handler that does not know how to change a
+           file's size leaves it as it is. */
+        if (truncate_file) {
+            SHOWMSG("O_TRUNC: truncating the file");
+
+            SetIoErr(0);
+            if ((ChangeFileSize(handle, 0, OFFSET_BEGINNING) == CHANGE_FILE_ERROR || IoErr() != 0) &&
+                IoErr() != ERROR_ACTION_NOT_KNOWN) {
+                __set_errno(__translate_io_error_to_errno(IoErr()));
+                goto out;
+            }
         }
     }
 
@@ -445,9 +468,6 @@ directory:
                 SET_FLAG(fd->fd_Flags, FDF_CREATED);
                 fd->fd_CreateMode = create_mode;
             }
-        } else if (old_protection != -1 && is_file_system) {
-            /* O_TRUNC replaced an existing file: it keeps its permissions. */
-            SetProtection((STRPTR) path_name, old_protection);
         }
     }
     if (FLAG_IS_SET(open_flag, O_LITTLE_ENDIAN)) {
