@@ -23,6 +23,8 @@
 #endif /* _SOCKET_HEADERS_H */
 
 #include <strings.h>
+
+#include "clib4.h"
 #include <limits.h>
 
 /* A blocking write to a pipe. A PIPE: handle in blocking mode waits inside
@@ -197,6 +199,7 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
     BOOL fd_locked = FALSE;
     BOOL thread_ending = FALSE;
     BOOL cancel_pending = FALSE;
+    struct Clib4Resource *append_lock_res = NULL;
     BPTR file;
 
     __check_abort_f(__clib4);
@@ -470,6 +473,14 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
                 if (FLAG_IS_SET(fd->fd_Flags, FDF_APPEND)) {
                     SHOWMSG("appending data");
 
+                    /* No other append to a file may come between the seek
+                       and the write, from this program or another one */
+                    if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_PIPE | FDF_IS_SOCKET | FDF_IS_INTERACTIVE)) {
+                        append_lock_res = (struct Clib4Resource *) OpenResource(RESOURCE_NAME);
+                        if (append_lock_res != NULL)
+                            ObtainSemaphore(&append_lock_res->appendLock);
+                    }
+
                     /* Make sure that if we get a value of -1 out of Seek() to check whether this was an error or a numeric overflow. */
                     int64_t position = ChangeFilePosition(file, 0, OFFSET_END);
                     if (position != CHANGE_FILE_ERROR) {
@@ -503,6 +514,11 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
                     }
                 } else {
                     result = Write(file, fam->fam_Data, fam->fam_Size);
+                }
+
+                if (append_lock_res != NULL) {
+                    ReleaseSemaphore(&append_lock_res->appendLock);
+                    append_lock_res = NULL;
                 }
 
                 if (result == EOF) {
@@ -1034,6 +1050,9 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
     }
 
 out:
+    if (append_lock_res != NULL)
+        ReleaseSemaphore(&append_lock_res->appendLock);
+
     if (fd != NULL && fd_locked)
         __fd_unlock(fd);
 
