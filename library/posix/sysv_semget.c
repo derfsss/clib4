@@ -20,16 +20,23 @@ static void sem_destroy(struct semid_ds *si) {
     struct sem *sa;
     int i;
     if (si) {
-        /* Wake everyone who is waiting on this semaphore array so they can fail. */
+        /* Wake everyone who is waiting on this semaphore array so they can fail.
+         * A set whose making failed part way may lack lists. */
         sa = si->sem_base;
-        for (i = 0; i < si->sem_nsems; i++) {
-            WakeList(sa[i].zList);
-            WakeList(sa[i].nList);
-            FreeSysObject(ASOT_LIST, sa[i].zList);
-            FreeSysObject(ASOT_LIST, sa[i].nList);
+        for (i = 0; sa != NULL && i < si->sem_nsems; i++) {
+            if (sa[i].zList != NULL) {
+                WakeList(sa[i].zList);
+                FreeSysObject(ASOT_LIST, sa[i].zList);
+            }
+            if (sa[i].nList != NULL) {
+                WakeList(sa[i].nList);
+                FreeSysObject(ASOT_LIST, sa[i].nList);
+            }
         }
-        FreeSysObject(ASOT_SEMAPHORE, si->Lock);
-        FreeVec(si->sem_base);
+        if (si->Lock != NULL)
+            FreeSysObject(ASOT_SEMAPHORE, si->Lock);
+        if (sa != NULL)
+            FreeVec(sa);
         FreeVec(si);
     }
 }
@@ -47,6 +54,10 @@ static struct semid_ds *sem_construct(int key, int flags) {
         si->sem_nsems = 0;
         si->sem_binary = 0;
         si->Lock = AllocSysObject(ASOT_SEMAPHORE, TAG_DONE);
+        if (si->Lock == NULL) {
+            FreeVec(si);
+            si = NULL;
+        }
     }
     return si;
 }
@@ -63,32 +74,53 @@ _semget(key_t key, int nsems, int flags) {
     SHOWVALUE(nsems);
     SHOWVALUE(flags);
 
+    if (nsems < 0) {
+        __set_errno(EINVAL);
+        RETURN(-1);
+        return -1;
+    }
+
     struct Clib4Resource *res = (APTR) OpenResource(RESOURCE_NAME);
 
     IPCLock(&res->semcx.keymap);
-    if (1) {
-        /* TODO: Implement system-wide limit on number of semaphores? */
-        id = GetIPCKeyId(&res->semcx.keymap, key, flags, (void *(*)(int, int)) sem_construct);
-        if (id >= 0) {
-            si = GetIPCById(&res->semcx.keymap, id);
-            if (si && !si->sem_base) {
+    /* TODO: Implement system-wide limit on number of semaphores? */
+    id = GetIPCKeyId(&res->semcx.keymap, key, flags, (void *(*)(int, int)) sem_construct);
+    if (id >= 0) {
+        si = GetIPCById(&res->semcx.keymap, id);
+        if (si && !si->sem_base) {
+            /* Made just now: it needs at least one semaphore */
+            int error = EINVAL;
+
+            if (nsems > 0) {
+                error = ENOMEM;
                 si->sem_base = AllocVecTags(sizeof(struct sem) * nsems,
                                              AVT_Type, MEMF_SHARED,
+                                             AVT_ClearWithValue, 0,
                                              TAG_DONE);
-                if (si->sem_base) {
-                    sa = si->sem_base;
-                    for (i = 0; i < nsems; i++) {
-                        sem_setup(&sa[i]);
-                    }
-                    si->sem_nsems = nsems;
-                } else {
-                    IPCRmId(&res->semcx.keymap, id, (void (*)(struct IPCGeneric *)) sem_destroy);
-                    id = ENOMEM;
+            }
+            if (si->sem_base) {
+                sa = si->sem_base;
+                si->sem_nsems = nsems;
+                error = 0;
+                for (i = 0; i < nsems; i++) {
+                    sem_setup(&sa[i]);
+                    if (sa[i].zList == NULL || sa[i].nList == NULL)
+                        error = ENOMEM;
                 }
             }
+            if (error != 0) {
+                IPCRmId(&res->semcx.keymap, id, (void (*)(struct IPCGeneric *)) sem_destroy);
+                __set_errno(error);
+                id = -1;
+            }
+        } else if (si && nsems > si->sem_nsems) {
+            /* An existing set with fewer semaphores than asked for */
+            __set_errno(EINVAL);
+            id = -1;
         }
     } else {
-        id = ENOMEM;
+        __set_errno(-id);
+        id = -1;
     }
 
     IPCUnlock(&res->semcx.keymap);

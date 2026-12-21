@@ -29,6 +29,16 @@ static void *msg_construct(int key, int flags) {
         qi->Lock = AllocSysObjectTags(ASOT_SEMAPHORE, TAG_DONE);
         qi->WList = AllocSysObjectTags(ASOT_LIST, ASOLIST_Min, TRUE, TAG_DONE);
         qi->RList = AllocSysObjectTags(ASOT_LIST, ASOLIST_Min, TRUE, TAG_DONE);
+        if (qi->Lock == NULL || qi->WList == NULL || qi->RList == NULL) {
+            if (qi->Lock != NULL)
+                FreeSysObject(ASOT_SEMAPHORE, qi->Lock);
+            if (qi->WList != NULL)
+                FreeSysObject(ASOT_LIST, qi->WList);
+            if (qi->RList != NULL)
+                FreeSysObject(ASOT_LIST, qi->RList);
+            FreeVec(qi);
+            qi = NULL;
+        }
     }
     return qi;
 }
