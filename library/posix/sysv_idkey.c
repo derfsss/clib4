@@ -206,37 +206,34 @@ GetIPCKeyId(struct IPCIdKeyMap *m, key_t key, int flags, void *(*Construct)(int,
         if (id >= 0 && (flags & IPC_EXCL)) { /* Exclusive resource requested, but it already exists. */
             id = -EEXIST;
         } else if (id == -1) { /* Create a new resource */
-            o = (struct IPCGeneric *) Construct(key, flags);
-            if (o) {
-                o->perm.seq = m->idx++;
-                if (m->nobj == m->vlen) { /* Add more free slots if needed. */
-                    struct IPCGeneric **tmp;
-                    /* Use system memory — the objv vector lives in the
-                     * global Clib4Resource and must survive process exit. */
-                    tmp = AllocVecTags(sizeof(struct IPCGeneric *) * (m->vlen + VEXTEND),
-                                       AVT_Type, MEMF_SHARED,
-                                       AVT_ClearWithValue, 0,
-                                       TAG_DONE);
-                    if (tmp) {
-                        if (m->objv) {
-                            memcpy(tmp, m->objv, sizeof(struct IPCGeneric *) * m->vlen);
-                            FreeVec(m->objv);
-                        }
-                        m->objv = tmp;
-                        m->vlen += VEXTEND;
-                    }
-                    else {
-                        id = -ENOMEM;
-                        return id;
-                    }
+            /* Room for it first: an object made and then not stored would be lost */
+            if (newidx == m->nobj && m->nobj == m->vlen) { /* Add more free slots if needed. */
+                struct IPCGeneric **tmp;
+                /* Use system memory — the objv vector lives in the
+                 * global Clib4Resource and must survive process exit. */
+                tmp = AllocVecTags(sizeof(struct IPCGeneric *) * (m->vlen + VEXTEND),
+                                   AVT_Type, MEMF_SHARED,
+                                   AVT_ClearWithValue, 0,
+                                   TAG_DONE);
+                if (tmp == NULL)
+                    return -ENOMEM;
+                if (m->objv) {
+                    memcpy(tmp, m->objv, sizeof(struct IPCGeneric *) * m->vlen);
+                    FreeVec(m->objv);
                 }
-                m->objv[newidx] = o;
-                if (newidx == m->nobj) {
-                    m->nobj++;
-                }
-                id = newidx;
-                m->nused++;
+                m->objv = tmp;
+                m->vlen += VEXTEND;
             }
+            o = (struct IPCGeneric *) Construct(key, flags);
+            if (o == NULL)
+                return -ENOMEM;
+            o->perm.seq = m->idx++;
+            m->objv[newidx] = o;
+            if (newidx == m->nobj) {
+                m->nobj++;
+            }
+            id = newidx;
+            m->nused++;
         } /* Else already ok. */
     } else if (id == -1) {
         id = -ENOENT;
