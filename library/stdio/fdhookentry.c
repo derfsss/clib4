@@ -185,7 +185,31 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
                                 break;
                             }
                             /* result < 0: no data yet — wait 50 ms then retry */
-                            WaitForChar(file, 50000);
+                            if (WaitForChar(file, 50000) == DOSFALSE) {
+                                /* Still nothing. Let go of the descriptor for a tick,
+                                   so that other threads can use it meanwhile
+                                   (fcntl(), fstat(), aio_cancel(), close()): a reader
+                                   could wait for data for ever. close() frees the
+                                   descriptor's lock, holding the stdio lock all the
+                                   while, so the lock is taken again under the stdio
+                                   lock, and only while the descriptor is still the
+                                   same open file. Otherwise the read ends with EBADF. */
+                                __fd_unlock(fd);
+                                fd_locked = FALSE;
+                                Delay(1);
+                                __stdio_lock(__clib4);
+                                if (FLAG_IS_SET(fd->fd_Flags, FDF_IN_USE) && __resolve_fd_file(fd) == file) {
+                                    __fd_lock(fd);
+                                    fd_locked = TRUE;
+                                }
+                                __stdio_unlock(__clib4);
+                                if (!fd_locked) {
+                                    fam->fam_Error = EBADF;
+                                    result = EOF;
+                                    restore_mode = FALSE;
+                                    break;
+                                }
+                            }
 
                             __check_abort_f(__clib4);
                             /* Signals pthread_kill() sent this thread run here; a handler counts. */
