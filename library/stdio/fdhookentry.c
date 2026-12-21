@@ -196,6 +196,7 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
     BOOL is_nil = FALSE;
     BOOL fd_locked = FALSE;
     BOOL thread_ending = FALSE;
+    BOOL cancel_pending = FALSE;
     BPTR file;
 
     __check_abort_f(__clib4);
@@ -351,6 +352,16 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
                                 if (__clib4->__end_thread_at_exit != NULL &&
                                     (struct Task *) __clib4->self != FindTask(NULL)) {
                                     thread_ending = TRUE;
+                                    fam->fam_Error = EINTR;
+                                    result = EOF;
+                                    restore_mode = FALSE;
+                                    break;
+                                }
+                                /* read() is a cancellation point: a pending
+                                   cancellation is acted on below, holding no lock. */
+                                if (__clib4->__thread_cancel_pending_hook != NULL &&
+                                    __clib4->__thread_cancel_pending_hook()) {
+                                    cancel_pending = TRUE;
                                     fam->fam_Error = EINTR;
                                     result = EOF;
                                     restore_mode = FALSE;
@@ -1031,6 +1042,9 @@ out:
 
     if (thread_ending)
         __check_thread_end_f(__clib4);
+
+    if (cancel_pending && __clib4->__thread_testcancel_hook != NULL)
+        __clib4->__thread_testcancel_hook();
 
     SHOWVALUE(result);
 
