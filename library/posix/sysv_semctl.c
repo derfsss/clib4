@@ -58,6 +58,12 @@ _semctl(int semid, int semnum, int cmd, union semun aun) {
                 ret = 0;
                 break;
             case IPC_RMID:
+                /* semop() works under the set's lock alone. No new one can
+                 * reach the set while the table lock is held here, so taking
+                 * the set's lock once waits for one still working on it,
+                 * before the set and its lock are freed. */
+                ObtainSemaphore(si->Lock);
+                ReleaseSemaphore(si->Lock);
                 IPCRmId(&res->semcx.keymap, semid, (void (*)(struct IPCGeneric *))sem_destroy);
                 ret = 0;
                 break;
