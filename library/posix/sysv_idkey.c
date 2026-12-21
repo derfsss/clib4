@@ -180,6 +180,32 @@ IPCMapUninit(struct IPCIdKeyMap *m) {
     }
 }
 
+/* An id is its object's slot plus the object's sequence number times
+ * IPC_ID_SLOTS, as on Linux. A removed object's slot is given to the next
+ * object made, and the sequence number keeps the old id from reaching it. */
+#define IPC_ID_SLOTS 32768
+#define IPC_ID_SEQS 65536
+
+static int
+ipc_id(struct IPCIdKeyMap *m, int slot) {
+    return slot + (int) (m->objv[slot]->perm.seq % IPC_ID_SEQS) * IPC_ID_SLOTS;
+}
+
+/* The slot of the object with this id, or -1 if there is none */
+static int
+ipc_slot(struct IPCIdKeyMap *m, int id) {
+    int slot;
+
+    if (id < 0)
+        return -1;
+    slot = id % IPC_ID_SLOTS;
+    if (slot >= m->nobj || m->objv[slot] == NULL)
+        return -1;
+    if ((int) (m->objv[slot]->perm.seq % IPC_ID_SEQS) != id / IPC_ID_SLOTS)
+        return -1;
+    return slot;
+}
+
 /* Returns -ERROR on failure. */
 int
 GetIPCKeyId(struct IPCIdKeyMap *m, key_t key, int flags, void *(*Construct)(int, int)) {
@@ -192,7 +218,7 @@ GetIPCKeyId(struct IPCIdKeyMap *m, key_t key, int flags, void *(*Construct)(int,
     if (key != IPC_PRIVATE) {
         for (i = 0; i < m->nobj; i++) {
             if (m->objv[i] != NULL && m->objv[i]->perm.key == key) {
-                id = i; /* Object already exists. */
+                id = ipc_id(m, i); /* Object already exists. */
                 break;
             } else if (m->objv[i] == NULL && newidx == m->nobj) {
                 newidx = i; /* First free slot. */
@@ -207,6 +233,8 @@ GetIPCKeyId(struct IPCIdKeyMap *m, key_t key, int flags, void *(*Construct)(int,
             id = -EEXIST;
         } else if (id == -1) { /* Create a new resource */
             /* Room for it first: an object made and then not stored would be lost */
+            if (newidx >= IPC_ID_SLOTS)
+                return -ENOSPC;
             if (newidx == m->nobj && m->nobj == m->vlen) { /* Add more free slots if needed. */
                 struct IPCGeneric **tmp;
                 /* Use system memory — the objv vector lives in the
@@ -232,7 +260,7 @@ GetIPCKeyId(struct IPCIdKeyMap *m, key_t key, int flags, void *(*Construct)(int,
             if (newidx == m->nobj) {
                 m->nobj++;
             }
-            id = newidx;
+            id = ipc_id(m, newidx);
             m->nused++;
         } /* Else already ok. */
     } else if (id == -1) {
@@ -244,10 +272,9 @@ GetIPCKeyId(struct IPCIdKeyMap *m, key_t key, int flags, void *(*Construct)(int,
 
 void *
 GetIPCById(struct IPCIdKeyMap *m, int id) {
-    if (id >= 0 && id < m->nobj && m->objv[id]) {
-        return (m->objv[id]);
-    }
-    return 0;
+    int slot = ipc_slot(m, id);
+
+    return (slot >= 0) ? m->objv[slot] : NULL;
 }
 
 void *
@@ -257,7 +284,7 @@ GetIPCByP(struct IPCIdKeyMap *m, int (*eq)(void *, void *), void *v, int *id) {
         if (m->objv[i]) {
             if (eq(m->objv[i], v)) {
                 if (id) {
-                    *id = i;
+                    *id = ipc_id(m, i);
                 }
                 return (m->objv[i]);
             }
@@ -278,11 +305,13 @@ IPCUnlock(struct IPCIdKeyMap *m) {
 
 void
 IPCRmId(struct IPCIdKeyMap *m, int id, void (*Destroy)(struct IPCGeneric *)) {
-    if (GetIPCById(m, id)) {
+    int slot = ipc_slot(m, id);
+
+    if (slot >= 0) {
         if (Destroy) {
-            Destroy(m->objv[id]);
+            Destroy(m->objv[slot]);
         }
-        m->objv[id] = 0;
+        m->objv[slot] = 0;
         m->nused--;
     }
 }
@@ -297,7 +326,7 @@ IPCids(struct IPCIdKeyMap *m, int32 *idbuf, uint32 idblen, uint32 *idcnt) {
     if (idblen >= m->nused) {
         for (i = n = 0; i < m->nobj; i++) {
             if (m->objv[i]) {
-                idbuf[n++] = i;
+                idbuf[n++] = ipc_id(m, i);
             }
         }
     }

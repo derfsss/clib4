@@ -1027,13 +1027,14 @@ BPTR libClose(struct LibraryManagerInterface *Self) {
                         si->shm_nattach--;
                         if (si->shm_nattach == 0 && (si->flags & SHMFLG_DeleteMe)) {
                             res->shmcx.totshm -= si->shm_segsz;
-                            /* Destroy inline — shm_destroy is static in sysv_shmget.c */
+                            /* Out of the map first (the id is checked against
+                             * the object), then destroyed inline: shm_destroy
+                             * is static in sysv_shmget.c */
+                            IPCRmId(&res->shmcx.keymap, __clib4->__shm_tracking[s].id, NULL);
                             if (si->shm_amp) {
                                 IExec->FreeVec(si->shm_amp);
                             }
                             IExec->FreeVec(si);
-                            res->shmcx.keymap.objv[__clib4->__shm_tracking[s].id] = 0;
-                            res->shmcx.keymap.nused--;
                         }
                     }
                     __clib4->__shm_tracking[s].id = -1;
