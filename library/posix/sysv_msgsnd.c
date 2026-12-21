@@ -30,6 +30,13 @@ _msgsnd(int qid, const void *msg, size_t mlen, int flags) {
         RETURN(ret);
         return ret;
     }
+    /* POSIX: the message type must be greater than zero */
+    if (*(const int32 *) msg < 1) {
+        __set_errno(EINVAL);
+        RETURN(ret);
+        return ret;
+    }
+
     struct Clib4Resource *res = (APTR) OpenResource(RESOURCE_NAME);
 
 redo: /* Retry after waiting for queue to not be full. */
@@ -74,11 +81,9 @@ redo: /* Retry after waiting for queue to not be full. */
                 __set_errno(ENOMEM);
             }
         } else if (mlen > qi->msg_qbytes) {
-            if (flags & MSG_NOERROR) {
-                ret = 0;
-            } else {
-                __set_errno(EINVAL); /* Message does not fit in queue. */
-            }
+            /* It can never fit: no flag makes such a send succeed (MSG_NOERROR is
+             * for msgrcv()), and saying it did would lose the message. */
+            __set_errno(EINVAL);
         } else if (!(flags & IPC_NOWAIT)) {
             /* Suspend until space available. */
             wp = RequestWakeup(qi->WList);

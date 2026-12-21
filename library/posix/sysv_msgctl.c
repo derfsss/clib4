@@ -44,15 +44,17 @@ _msgctl(int qid, int cmd, struct msqid_ds *buf) {
         ObtainSemaphore(qi->Lock);
         switch (cmd) {
             case IPC_STAT:
-                if (buf)
+                if (buf) {
                     CopyMem(qi, buf, sizeof(struct msqid_ds));
-                else
+                    ret = 0;
+                } else
                     __set_errno(EFAULT);
                 break;
             case IPC_SET:
                 if (buf != NULL && buf->msg_qbytes > 0) {
                     /* TODO: Check permissions. */
                     qi->msg_qbytes = buf->msg_qbytes;
+                    ret = 0;
                 } else
                     __set_errno(buf ? EINVAL : EFAULT);
                 break;
@@ -64,6 +66,7 @@ _msgctl(int qid, int cmd, struct msqid_ds *buf) {
                 /* And remove the queue. */
                 IPCRmId(&res->msgcx.keymap, qid, (void (*)(struct IPCGeneric *)) msg_destroy);
                 qi = NULL;
+                ret = 0;
                 break;
             default:
                 __set_errno(EINVAL);
