@@ -51,6 +51,26 @@ void __attribute__((destructor, used)) __pthread_exit();
 struct MinList join_list;
 ThreadInfo threads[PTHREAD_THREADS_MAX];
 APTR thread_sem = NULL;
+/* The CPU time of the threads that have ended, in time base ticks (thread_sem) */
+uint64 __pthread_cpu_ended = 0;
+
+/* The CPU time of the threads but the main one, ended ones included: for
+ * clock(), getrusage() and CLOCK_PROCESS_CPUTIME_ID (dos.h __cpu_threads_hook). */
+static uint64
+__pthread_cpu_ticks(void) {
+    uint64 ticks;
+    int i;
+
+    MutexObtain(thread_sem);
+    ticks = __pthread_cpu_ended;
+    for (i = PTHREAD_FIRST_THREAD_SLOT; i < PTHREAD_THREADS_MAX; i++) {
+        if (threads[i].cpu.counting)
+            ticks += __cpu_clock_ticks(&threads[i].cpu);
+    }
+    MutexRelease(thread_sem);
+
+    return ticks;
+}
 APTR tls_sem = NULL;
 TLSKey tlskeys[PTHREAD_KEYS_MAX];
 
@@ -670,6 +690,8 @@ int __pthread_init_func(void) {
     /* poll() and select() are cancellation points (dos.h). */
     __CLIB4->__thread_cancel_pending_hook = __pthread_cancel_pending;
     __CLIB4->__thread_testcancel_hook = pthread_testcancel;
+    /* The threads' CPU time counts for the program's (dos.h) */
+    __CLIB4->__cpu_threads_hook = __pthread_cpu_ticks;
 
     return TRUE;
 }
@@ -856,6 +878,7 @@ void __pthread_exit_func(void) {
 
     /* No thread left: errno is the process's again */
     __CLIB4->__thread_errno_hook = NULL;
+    __CLIB4->__cpu_threads_hook = NULL;
 
     set_tls_register(NULL);
 }
