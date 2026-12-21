@@ -92,6 +92,7 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
     BOOL is_aliased;
     BOOL is_stdio = FALSE;
     BOOL fd_locked = FALSE;
+    BOOL thread_ending = FALSE;
     BPTR file;
 
     __check_abort_f(__clib4);
@@ -197,6 +198,17 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
                                 __fd_unlock(fd);
                                 fd_locked = FALSE;
                                 Delay(1);
+                                /* The program is ending and this is one of its
+                                   threads: it ends (below, holding no lock)
+                                   instead of waiting for data that may never come. */
+                                if (__clib4->__end_thread_at_exit != NULL &&
+                                    (struct Task *) __clib4->self != FindTask(NULL)) {
+                                    thread_ending = TRUE;
+                                    fam->fam_Error = EINTR;
+                                    result = EOF;
+                                    restore_mode = FALSE;
+                                    break;
+                                }
                                 __stdio_lock(__clib4);
                                 if (FLAG_IS_SET(fd->fd_Flags, FDF_IN_USE) && __resolve_fd_file(fd) == file) {
                                     __fd_lock(fd);
@@ -807,6 +819,9 @@ out:
 
     if (fam->fam_Action == file_action_close)
         __stdio_unlock(__clib4);
+
+    if (thread_ending)
+        __check_thread_end_f(__clib4);
 
     SHOWVALUE(result);
 
