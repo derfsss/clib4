@@ -32,7 +32,6 @@ _semctl(int semid, int semnum, int cmd, union semun aun) {
     struct semid_ds *si;
     struct sem *sb;
     int i;
-    struct UndoInfo *ui;
 
     SHOWVALUE(semid);
     SHOWVALUE(semnum);
@@ -44,7 +43,6 @@ _semctl(int semid, int semnum, int cmd, union semun aun) {
     si = GetIPCById(&res->semcx.keymap, semid);
     if (si) {
         sb = (struct sem *) si->sem_base;
-        ui = GetUndo(res, semid, 0);
         switch (cmd) {
             case IPC_STAT:
                 if (aun.buf) {
@@ -70,10 +68,14 @@ _semctl(int semid, int semnum, int cmd, union semun aun) {
                 break;
             case SETVAL:
                 if (semnum >= 0 && semnum < si->sem_nsems) {
+                    ObtainSemaphore(si->Lock);
                     sb[semnum].semval = aun.val;
-                    if (ui) { /* Set adj value to 0 */
-                        ui->Adj[semnum] = 0;
-                    }
+                    if (aun.val == 0)
+                        WakeList(sb[semnum].zList);
+                    else
+                        WakeList(sb[semnum].nList);
+                    ReleaseSemaphore(si->Lock);
+                    ClearUndo(res, semid, si->sem_perm.seq, semnum);
                     ret = 0;
                 } else {
                     __set_errno(EINVAL);
@@ -102,12 +104,16 @@ _semctl(int semid, int semnum, int cmd, union semun aun) {
                 break;
             case SETALL:
                 if (aun.array) {
+                    ObtainSemaphore(si->Lock);
                     for (i = 0; i < si->sem_nsems; i++) {
-                        if (ui) { /* Set adj value to 0 */
-                            ui->Adj[i] = 0;
-                        }
                         sb[i].semval = aun.array[i];
+                        if (sb[i].semval == 0)
+                            WakeList(sb[i].zList);
+                        else
+                            WakeList(sb[i].nList);
                     }
+                    ReleaseSemaphore(si->Lock);
+                    ClearUndo(res, semid, si->sem_perm.seq, -1);
                     ret = 0;
                 } else {
                     __set_errno(EFAULT);

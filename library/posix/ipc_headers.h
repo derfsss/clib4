@@ -40,6 +40,8 @@ struct UndoInfo {
     /* Used for semaphore operation which specify the SEM_UNDO flag. Operations are undone when the interface is dropped. */
     struct UndoInfo *Next;
     int Id;         /* Semaphore id */
+    uint32 Seq;     /* The set's sem_perm.seq: tells it from a later set with the same id */
+    int NSems;      /* Entries in Adj[] */
     int Adj[];      /* Array of adjustment values. */
 };
 
@@ -82,6 +84,8 @@ extern struct UndoInfo *GetUndo(struct Clib4Resource *res, int id, int create);
 struct timespec;
 struct sembuf;
 extern int __semop_timed(int semid, const struct sembuf *ops, int nops, const struct timespec *timeout);
+extern void ApplyUndo(struct Clib4Resource *res, struct UndoInfo *list, uint32 pid);
+extern void ClearUndo(struct Clib4Resource *res, int id, uint32 seq, int semnum);
 extern void WakeList(struct MinList *ml);
 extern struct WProc *RequestWakeup(struct MinList *ml);
 extern void WaitList(struct WProc *wp);

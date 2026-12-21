@@ -15,13 +15,15 @@
 #include "map.h"
 
 /* The program's own undo record for set id. The map lock is held only to look and to link:
- * never across an allocation, which may wait. */
+ * never across an allocation, which may wait. A record is for one set: the id of a removed
+ * set is given to the next one made, so the set's sequence number must match too (a record
+ * left from the removed set has its size, and is skipped at exit). */
 static struct UndoInfo *
-FindUndo(struct Clib4Node *c2n, int id) {
+FindUndo(struct Clib4Node *c2n, int id, uint32 seq) {
     struct UndoInfo *ui;
 
     for (ui = c2n != NULL ? c2n->undo : NULL; ui != NULL; ui = ui->Next)
-        if (ui->Id == id)
+        if (ui->Id == id && ui->Seq == seq)
             break;
     return ui;
 }
@@ -36,23 +38,31 @@ GetUndo(struct Clib4Resource *res, int id, int create) {
     memset(&key, 0, sizeof(struct Clib4Node));
     strncpy(key.uuid, __clib4->uuid, UUID4_LEN);
 
-    ObtainSemaphore(&res->mapLock);
-    ui = FindUndo((struct Clib4Node *) hashmap_get(res->children, &key), id);
-    ReleaseSemaphore(&res->mapLock);
-    if (ui != NULL || !create)
-        return ui;
-
     si = GetIPCById(&res->semcx.keymap, id);
     if (si == NULL)
         return NULL;
-    made = __calloc_r(__clib4, 1, sizeof(struct UndoInfo) + sizeof(int32) * si->sem_nsems);
+
+    ObtainSemaphore(&res->mapLock);
+    ui = FindUndo((struct Clib4Node *) hashmap_get(res->children, &key), id, si->sem_perm.seq);
+    ReleaseSemaphore(&res->mapLock);
+    if (ui != NULL || !create)
+        return ui;
+    /* The record hangs off the program's node in the shared children map and is freed
+     * with FreeVec() when the program ends or the library is expunged, so it comes from
+     * system memory rather than the program's own allocator. */
+    made = AllocVecTags(sizeof(struct UndoInfo) + sizeof(int32) * si->sem_nsems,
+                        AVT_Type, MEMF_SHARED,
+                        AVT_ClearWithValue, 0,
+                        TAG_DONE);
     if (made == NULL)
         return NULL;
     made->Id = id;
+    made->Seq = si->sem_perm.seq;
+    made->NSems = si->sem_nsems;
 
     ObtainSemaphore(&res->mapLock);
     c2n = (struct Clib4Node *) hashmap_get(res->children, &key);
-    ui = FindUndo(c2n, id);
+    ui = FindUndo(c2n, id, made->Seq);
     if (ui == NULL && c2n != NULL) {
         made->Next = c2n->undo;
         c2n->undo = made;
@@ -63,8 +73,87 @@ GetUndo(struct Clib4Resource *res, int id, int create) {
     ReleaseSemaphore(&res->mapLock);
 
     if (made != NULL)
-        __free_r(__clib4, made);
+        FreeVec(made);
     return ui;
+}
+
+/* SEM_UNDO at exit (POSIX semop(): "the value shall be adjusted ... when
+ * the process terminates"): each semaphore of a set the program changed
+ * with SEM_UNDO gets back what its operations took. A set removed since, or
+ * whose id now names a newer set, is left alone. A value that would go
+ * below zero stops at zero; POSIX leaves that case to the implementation,
+ * and this is what Linux does. Called at the program's exit with the
+ * records already taken off its node, and without the children map's lock:
+ * semop() takes a set's lock before that one. */
+void
+ApplyUndo(struct Clib4Resource *res, struct UndoInfo *list, uint32 pid) {
+    struct UndoInfo *ui;
+
+    for (ui = list; ui != NULL; ui = ui->Next) {
+        struct semid_ds *si;
+        struct sem *sa;
+        BOOL any = FALSE;
+        int n;
+
+        for (n = 0; n < ui->NSems; n++)
+            if (ui->Adj[n] != 0)
+                any = TRUE;
+        if (!any)
+            continue;
+
+        IPCLock(&res->semcx.keymap);
+        si = GetIPCById(&res->semcx.keymap, ui->Id);
+        if (si != NULL && (si->sem_perm.seq != ui->Seq || si->sem_nsems != ui->NSems))
+            si = NULL;
+        if (si != NULL)
+            ObtainSemaphore(si->Lock);
+        IPCUnlock(&res->semcx.keymap);
+        if (si == NULL)
+            continue;
+
+        sa = si->sem_base;
+        for (n = 0; n < ui->NSems; n++) {
+            int32 value;
+
+            if (ui->Adj[n] == 0)
+                continue;
+            value = sa[n].semval + ui->Adj[n];
+            if (value < 0)
+                value = 0;
+            sa[n].semval = value;
+            sa[n].sempid = pid;
+            if (value == 0)
+                WakeList(sa[n].zList);
+            else if (ui->Adj[n] > 0)
+                WakeList(sa[n].nList);
+        }
+
+        ReleaseSemaphore(si->Lock);
+    }
+}
+
+/* semctl() SETVAL (semnum) or SETALL (semnum < 0) sets the values outright:
+ * POSIX clears the semaphores' adjustment values in every process. */
+void
+ClearUndo(struct Clib4Resource *res, int id, uint32 seq, int semnum) {
+    size_t iter = 0;
+    void *item;
+
+    ObtainSemaphore(&res->mapLock);
+    while (hashmap_iter(res->children, &iter, &item)) {
+        const struct Clib4Node *node = item;
+        struct UndoInfo *ui;
+
+        for (ui = node->undo; ui != NULL; ui = ui->Next) {
+            if (ui->Id != id || ui->Seq != seq)
+                continue;
+            if (semnum < 0)
+                memset(ui->Adj, 0, sizeof(int) * ui->NSems);
+            else if (semnum < ui->NSems)
+                ui->Adj[semnum] = 0;
+        }
+    }
+    ReleaseSemaphore(&res->mapLock);
 }
 
 void

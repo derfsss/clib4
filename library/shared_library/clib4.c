@@ -362,6 +362,17 @@ static void freeEnvironment(struct _clib4 *__clib4) {
     __clib4->__environment = NULL;
 }
 
+/* A process has one SEM_UNDO record per semaphore set it used, linked through Next. */
+static void freeUndoRecords(struct UndoInfo *ui) {
+    struct UndoInfo *next;
+
+    while (ui != NULL) {
+        next = ui->Next;
+        IExec->FreeVec(ui);
+        ui = next;
+    }
+}
+
 /* Try to find external CTOR/DTOR lists from the executable
  * This allows automatic handling of C++ destructors for -nostartfiles executables
  */
@@ -799,8 +810,7 @@ BPTR libExpunge(struct LibraryManagerInterface *Self) {
         void *item;
         while (hashmap_iter(res->children, &iter, &item)) {
             const struct Clib4Node *node = item;
-            if (node->undo)
-                IExec->FreeVec(node->undo);
+            freeUndoRecords(node->undo);
             /* Nodes left behind by processes that never ran libClose
              * (e.g. crashed) still own their spawnedProcesses hashmap
              * and possibly fd-inherit specs never consumed by children. */
@@ -845,6 +855,7 @@ BPTR libClose(struct LibraryManagerInterface *Self) {
     struct Clib4Resource *res = (APTR) IExec->OpenResource(RESOURCE_NAME);
     if (res) {
         uint32 pid = IDOS->GetPID(0, GPID_PROCESS);
+        struct UndoInfo *undo = NULL;
         size_t iter = 0;
         struct Process *me = (struct Process *) IExec->FindTask(NULL);
         void *item;
@@ -966,13 +977,19 @@ BPTR libClose(struct LibraryManagerInterface *Self) {
                     }
                     hashmap_free(node->spawnedProcesses);
                 }
-                if (node->undo)
-                    IExec->FreeVec(node->undo);
+                undo = node->undo;
                 hashmap_delete(res->children, node);
                 break;
             }
         }
         IExec->ReleaseSemaphore(&res->mapLock);
+
+        /* SEM_UNDO: give back what this program's semop() calls took. Not
+           under mapLock: semop() takes a set's lock before that one. */
+        if (undo != NULL) {
+            ApplyUndo(res, undo, pid);
+            freeUndoRecords(undo);
+        }
 
         /*
          * Destroy this process' wmem allocator. Everything the program
