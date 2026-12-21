@@ -6,8 +6,14 @@
 #include "shm_headers.h"
 #endif /* _SHM_HEADERS_H */
 
+#include <time.h>
+
+/* semop(), and semtimedop() when timeout is not NULL: an operation that has
+ * to wait then waits until the time is up, and the call fails with EAGAIN.
+ * A waiter with a time limit cannot be suspended as the others are (nothing
+ * would wake it when the time is up), so it looks again every tick. */
 int
-_semop(int semid, const struct sembuf *ops, int nops) {
+__semop_timed(int semid, const struct sembuf *ops, int nops, const struct timespec *timeout) {
     ENTER();
     struct semid_ds *si;
     int ret = -1;
@@ -17,6 +23,8 @@ _semop(int semid, const struct sembuf *ops, int nops) {
     struct sem *sa;
     struct UndoInfo *ui = 0;
     uint32 mypid;
+    struct timespec deadline = {0, 0};
+    BOOL poll_again, timed_out = FALSE;
 
     SHOWVALUE(semid);
     SHOWPOINTER(ops);
@@ -28,9 +36,22 @@ _semop(int semid, const struct sembuf *ops, int nops) {
     }
     struct Clib4Resource *res = (APTR) OpenResource(RESOURCE_NAME);
 
+    if (timeout != NULL) {
+        clock_gettime(CLOCK_MONOTONIC, &deadline);
+        deadline.tv_sec += timeout->tv_sec;
+        deadline.tv_nsec += timeout->tv_nsec;
+        if (deadline.tv_nsec >= 1000000000L) {
+            deadline.tv_sec++;
+            deadline.tv_nsec -= 1000000000L;
+        }
+        /* A zero time limit: done at once or not at all */
+        timed_out = (BOOL) (timeout->tv_sec == 0 && timeout->tv_nsec == 0);
+    }
+
 redo:
 
     wp = 0;
+    poll_again = FALSE;
 
     /* Lock */
     IPCLock(&res->semcx.keymap);
@@ -70,23 +91,29 @@ redo:
             if (ops[i].sem_op > 0) { ; /* Nothing to do here, incrementing a semaphore always succeeds. */
             } else if (ops[i].sem_op < 0) {
                 if (sa[n].semval < -ops[i].sem_op) {
-                    if (ops[i].sem_flg & IPC_NOWAIT) {
+                    if ((ops[i].sem_flg & IPC_NOWAIT) || timed_out) {
                         __set_errno(EAGAIN);
                     } else {
                         sa[n].semncnt++;
                         nW = 1;
-                        wp = RequestWakeup(sa[n].nList);
+                        if (timeout != NULL)
+                            poll_again = TRUE;
+                        else
+                            wp = RequestWakeup(sa[n].nList);
                     }
                     break;
                 }
             } else { /* ==0 */
                 if (sa[n].semval > 0) {
-                    if (ops[i].sem_flg & IPC_NOWAIT) {
+                    if ((ops[i].sem_flg & IPC_NOWAIT) || timed_out) {
                         __set_errno(EAGAIN);
                     } else {
                         sa[n].semzcnt++;
                         zW = 1;
-                        wp = RequestWakeup(sa[n].zList);
+                        if (timeout != NULL)
+                            poll_again = TRUE;
+                        else
+                            wp = RequestWakeup(sa[n].zList);
                     }
                     break;
                 }
@@ -125,8 +152,24 @@ redo:
         goto redo;
     }
 
+    if (poll_again) {
+        struct timespec now;
+
+        Delay(1);
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        if (now.tv_sec > deadline.tv_sec ||
+            (now.tv_sec == deadline.tv_sec && now.tv_nsec >= deadline.tv_nsec))
+            timed_out = TRUE;   /* one last look, then EAGAIN */
+        goto redo;
+    }
+
 out:
-    
+
     RETURN(ret);
     return ret;
+}
+
+int
+_semop(int semid, const struct sembuf *ops, int nops) {
+    return __semop_timed(semid, ops, nops, NULL);
 }

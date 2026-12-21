@@ -16,8 +16,14 @@ _semtimedop(int semid, const struct sembuf *ops, int nops, struct timespec *to) 
     SHOWVALUE(nops);
     SHOWPOINTER(to);
 
-    //struct Clib4Resource *res = (APTR) OpenResource(RESOURCE_NAME);
-    __set_errno(EINVAL);
+    /* No time limit: as semop() (Linux does the same) */
+    if (to != NULL && (to->tv_sec < 0 || to->tv_nsec < 0 || to->tv_nsec >= 1000000000L)) {
+        __set_errno(EINVAL);
+        RETURN(ret);
+        return ret;
+    }
+
+    ret = __semop_timed(semid, ops, nops, to);
 
     RETURN(ret);
     return ret;
