@@ -45,7 +45,13 @@ _shmctl(int shmid, int cmd, struct shmid_ds *cbuf) {
             case IPC_RMID:
                 si->flags |= SHMFLG_DeleteMe;
                 si->shm_perm.mode |= IPC_DELETE;
+                /* The key no longer names the segment: shmget() of it finds
+                 * nothing or makes a new one, while attached processes keep
+                 * using this one until they detach (as on Linux). */
+                si->shm_perm.key = IPC_PRIVATE;
                 if (si->shm_nattach == 0) {
+                    /* Its memory goes back to the machine-wide budget */
+                    res->shmcx.totshm -= si->shm_segsz;
                     IPCRmId(&res->shmcx.keymap, shmid, (void (*)(struct IPCGeneric *)) shm_destroy);
                 }
                 ret = 0;
