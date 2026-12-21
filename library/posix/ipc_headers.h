@@ -79,6 +79,9 @@ struct WProc {
 struct Clib4Resource;
 
 extern struct UndoInfo *GetUndo(struct Clib4Resource *res, int id, int create);
+struct timespec;
+struct sembuf;
+extern int __semop_timed(int semid, const struct sembuf *ops, int nops, const struct timespec *timeout);
 extern void WakeList(struct MinList *ml);
 extern struct WProc *RequestWakeup(struct MinList *ml);
 extern void WaitList(struct WProc *wp);
