@@ -1401,6 +1401,7 @@ struct Clib4IFace {
     int (* siginterrupt) (int sig, int flag);                                                                                                        /* 4540 */
     int (* mkfifo) (const char *path_name, mode_t mode);                                                                                             /* 4544 */
     int (* accept4) (int sockfd, struct sockaddr *cliaddr, socklen_t *addrlen, int flags);                                                           /* 4548 */
+    const char * (* __get_ctype_table) (void);                                                                                                       /* 4552 */
 };
 
 #ifdef __PIC__
