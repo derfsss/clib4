@@ -25,25 +25,14 @@ utimes(const char *name, const struct timeval *tvp) {
     if (!tvp) {
         DateStamp(&ds);
     } else {
-        time_t mtime = tvp[1].tv_sec;
-        int32 __gmtoffset = 0;
-
-        if (UNIX_TIME_OFFSET > mtime) {
+        if (tvp[1].tv_usec < 0 || tvp[1].tv_usec >= 1000000) {
             __set_errno_r(__clib4, EINVAL);
             return -1;
         }
-
-        /* timezone.library may be missing: __get_gmt_offset() asks it when it
-           is open and falls back to the locale. */
-        __gmtoffset = __get_gmt_offset();
-
-        mtime -= UNIX_TIME_OFFSET;
-        mtime -= 60 * __gmtoffset;
-
-        ds.ds_Days = mtime / (24 * 60 * 60);
-        ds.ds_Minute = (mtime % (24 * 60 * 60)) / 60;
-        ds.ds_Tick = (mtime % 60) * TICKS_PER_SECOND
-                     + tvp[1].tv_usec / (1000000 / TICKS_PER_SECOND);
+        /* As utime() does, a time before the AmigaOS epoch (1978) included:
+           it reads back as the same time */
+        __convert_time_to_datestamp(tvp[1].tv_sec, &ds);
+        ds.ds_Tick += tvp[1].tv_usec / (1000000 / TICKS_PER_SECOND);
 
         while (ds.ds_Tick >= 60 * TICKS_PER_SECOND) {
             ds.ds_Tick -= 60 * TICKS_PER_SECOND;
