@@ -127,7 +127,8 @@ unlink(const char *path_name) {
                 goto out;
             }
         } else {
-            __set_errno(__translate_io_error_to_errno(IoErr()));
+            /* A path through a file is ENOTDIR, as in the branch above */
+            __set_errno(__translate_access_io_error_to_errno(IoErr()));
             goto out;
         }
     }
