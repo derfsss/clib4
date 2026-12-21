@@ -15,9 +15,16 @@ int pause(void) {
 	uint32 wait_mask = SIGBREAKF_CTRL_C | __clib4->_interrupting_alarm_signal | ( 1L << __clib4->__timer_port->mp_SigBit ) | kill_wake;
 	uint32 signals;
 
-	__check_thread_end_f(__clib4);
 	SetSignal(0, wait_mask);
 	signals = 0;
+	/* After the clear, so that a request whose break came just before it is
+	   not lost: the end of this thread while the program exits, or exit()
+	   on another thread or in a SIGALRM handler */
+	__check_thread_end_f(__clib4);
+	if (__clib4->__exit_requested && (struct Task *) __clib4->self == FindTask(NULL)) {
+		__clib4->__exit_requested = FALSE;
+		_exit(__clib4->__exit_value);
+	}
 	for (;;) {
 		/* Also one that came before the bit was cleared */
 		if (__kill_deliver(__clib4, 0, TRUE))

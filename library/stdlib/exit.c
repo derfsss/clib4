@@ -23,11 +23,23 @@ _exit(int return_code) {
     ENTER();
     SHOWVALUE(return_code);
 
+    /* The main process gets here by itself (main() returned, or it called
+       exit()) while an exit() from a thread or from a SIGALRM handler is
+       still pending: it was busy, with no call that acts on the request.
+       That exit() came first, so the process ends with its value. Taking
+       the request here also keeps the path below, which flushes the files
+       and so passes __check_abort_f(), from leaving a second time from
+       inside itself. */
+    if (__clib4->__exit_requested && (struct Task *) __clib4->self == FindTask(NULL)) {
+        __clib4->__exit_requested = FALSE;
+        return_code = __clib4->__exit_value;
+    }
+
     /*  If we have timer running tasks for this thread, stop them before raise SIGINT  */
     if (!IsMinListEmpty(&__clib4->tmr_real_list)) {
         /* In a SIGALRM handler, on the timer process: asks the main process
            to leave and goes back to the timer's loop (does not return) */
-        __itimer_exit_from_handler(__clib4);
+        __itimer_exit_from_handler(__clib4, return_code);
         /* Block SIGALRM signal from raise */
         sigblock(SIGALRM);
         /* Kill itimer for current thread */
