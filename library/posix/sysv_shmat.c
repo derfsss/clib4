@@ -55,7 +55,7 @@ _shmat(int shmid, const void *prefadds, int flags) {
             __set_errno(EINVAL);
         }
     } else {
-        __set_errno(EIDRM);
+        __set_errno(EINVAL);   /* not a valid id */
     }
 
     /* Unlock */

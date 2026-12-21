@@ -25,6 +25,7 @@ __semop_timed(int semid, const struct sembuf *ops, int nops, const struct timesp
     uint32 mypid;
     struct timespec deadline = {0, 0};
     BOOL poll_again, timed_out = FALSE;
+    BOOL waited = FALSE;
 
     SHOWVALUE(semid);
     SHOWPOINTER(ops);
@@ -144,11 +145,13 @@ redo:
         }
         ReleaseSemaphore(si->Lock);
     } else {
-        __set_errno(EIDRM);
+        /* Removed while this call waited on it, or never a valid id */
+        __set_errno(waited ? EIDRM : EINVAL);
     }
 
     if (wp) {
         WaitList(wp);
+        waited = TRUE;
         goto redo;
     }
 
@@ -160,6 +163,7 @@ redo:
         if (now.tv_sec > deadline.tv_sec ||
             (now.tv_sec == deadline.tv_sec && now.tv_nsec >= deadline.tv_nsec))
             timed_out = TRUE;   /* one last look, then EAGAIN */
+        waited = TRUE;
         goto redo;
     }
 

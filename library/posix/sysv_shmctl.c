@@ -65,7 +65,7 @@ _shmctl(int shmid, int cmd, struct shmid_ds *cbuf) {
                 __set_errno(EINVAL);
         }
     } else {
-        __set_errno(EIDRM);
+        __set_errno(EINVAL);   /* not a valid id */
     }
     /* Unlock */
     IPCUnlock(&res->shmcx.keymap);
