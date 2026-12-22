@@ -127,7 +127,11 @@ struct _fd
 #define FDF_LITTLE_ENDIAN   (1UL<<22)   /* Read in Little endian mode */
 #define FDF_NO_CLOSE_BPTR	(1UL<<23)	/* Never close BPRT for this file */
 #define FDF_IS_RANDOM       (1UL<<25)   /* FD is the internal RANDOM: stream used by getrandom() */
-#define FDF_BEYOND_END      (1UL<<26)   /* lseek() put the position past the end of the
+/* Bit 26 is reserved in every build: ARiAOS4 builds use it for the kernel's ledger. */
+#ifdef ARIAOS4
+#define FDF_IN_LEDGER       (1UL<<26)   /* Its file or lock is in the kernel's ledger */
+#endif
+#define FDF_BEYOND_END      (1UL<<27)   /* lseek() put the position past the end of the
                                            file; it is in fd_BeyondEnd (see fdhookentry.c) */
 
 /****************************************************************************/

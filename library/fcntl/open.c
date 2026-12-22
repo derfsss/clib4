@@ -6,6 +6,10 @@
 #include "fcntl_headers.h"
 #endif /* _FCNTL_HEADERS_H */
 
+#ifdef ARIAOS4
+#include "../shared_library/reap.h"
+#endif
+
 #ifndef _STDLIB_MEMORY_H
 #include "stdlib_memory.h"
 #endif /* _STDLIB_MEMORY_H */
@@ -41,6 +45,9 @@ __open_r(struct _clib4 *__clib4, const char *path_name, int open_flag, ... /* mo
     BPTR lock = BZERO, dir_lock = BZERO;
     BPTR handle = BZERO;
     BOOL create_new_file = FALSE;
+#ifdef ARIAOS4
+    BOOL existing_file = FALSE;
+#endif
     LONG is_interactive;
     int fd_slot_number;
     struct fd *fd;
@@ -306,8 +313,19 @@ __open_r(struct _clib4 *__clib4, const char *path_name, int open_flag, ... /* mo
                 __set_errno(EACCES);
                 goto out;
             }
+#ifdef ARIAOS4
+            existing_file = TRUE;
+#endif
         }
         open_mode = MODE_OLDFILE;
+#ifdef ARIAOS4
+        /* MODE_OLDFILE is a shared, read-only open on the FAT handler (AROS
+         * lineage), which refuses every write. Once the file is known to exist,
+         * a write-enabled open takes MODE_READWRITE (it creates only a missing
+         * file, and this one is there). Stock AmigaOS 4 keeps MODE_OLDFILE. */
+        if (existing_file && (access_mode == O_WRONLY || access_mode == O_RDWR))
+            open_mode = MODE_READWRITE;
+#endif
     }
 
     SHOWSTRING(path_name);
@@ -490,6 +508,11 @@ directory:
     }
 
     SET_FLAG(fd->fd_Flags, FDF_IN_USE);
+
+#ifdef ARIAOS4
+    if (handle != BZERO ? __reap_track_file(__clib4, handle) : (dir_lock != BZERO && __reap_track_lock(__clib4, dir_lock)))
+        SET_FLAG(fd->fd_Flags, FDF_IN_LEDGER);
+#endif
 
     result = fd_slot_number;
     handle = BZERO;

@@ -36,8 +36,27 @@
 
 #include "common.h"
 #include "pthread.h"
+#ifdef ARIAOS4
+#include "../shared_library/interface.h"
+#endif
 
 extern struct DOSIFace *_IDOS;
+#ifdef ARIAOS4
+extern struct Interface *IClib4;      /* clib4.library's main interface, as the stubs use it */
+
+/* The first clib4.library that starts a program's threads itself (__reap_start_thread, interface offset 4548). */
+#define START_THREAD_VERSION    2
+#define START_THREAD_REVISION   7
+
+/* An older clib4.library has no vector there: the call would jump through what follows its vector table. */
+static BOOL
+library_starts_threads(void) {
+    const struct Library *lib = IClib4 != NULL ? (const struct Library *) IClib4->Data.LibBase : NULL;
+
+    return lib != NULL && (lib->lib_Version > START_THREAD_VERSION ||
+                           (lib->lib_Version == START_THREAD_VERSION && lib->lib_Revision >= START_THREAD_REVISION));
+}
+#endif
 
 /*
  * __clib4_swapcall(self, swapfn, sss, body, arg): swapfn(self, sss), the
@@ -75,6 +94,39 @@ __asm__(
     "    mov     r0, r8\n"
     "    pop     {r4-r8, pc}\n"
     "    .fnend\n"
+    "    .size   __clib4_swapcall, . - __clib4_swapcall\n"
+);
+#elif defined(__aarch64__)
+__asm__(
+    "    .text\n"
+    "    .p2align 2\n"
+    "    .globl  __clib4_swapcall\n"
+    "    .type   __clib4_swapcall, %function\n"
+    "__clib4_swapcall:\n"
+    "    stp     x29, x30, [sp, #-64]!\n"
+    "    mov     x29, sp\n"
+    "    stp     x19, x20, [sp, #16]\n"
+    "    stp     x21, x22, [sp, #32]\n"
+    "    str     x23, [sp, #48]\n"
+    "    mov     x19, x0\n"
+    "    mov     x20, x1\n"
+    "    mov     x21, x2\n"
+    "    mov     x22, x3\n"
+    "    mov     x23, x4\n"
+    "    mov     x1, x21\n"
+    "    blr     x20\n"
+    "    mov     x0, x23\n"
+    "    blr     x22\n"
+    "    mov     w23, w0\n"
+    "    mov     x0, x19\n"
+    "    mov     x1, x21\n"
+    "    blr     x20\n"
+    "    mov     w0, w23\n"
+    "    ldr     x23, [sp, #48]\n"
+    "    ldp     x21, x22, [sp, #32]\n"
+    "    ldp     x19, x20, [sp, #16]\n"
+    "    ldp     x29, x30, [sp], #64\n"
+    "    ret\n"
     "    .size   __clib4_swapcall, . - __clib4_swapcall\n"
 );
 #else
@@ -536,26 +588,38 @@ pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(voi
     if ((Input() && !fileIn) || (Output() && !fileOut) || (ErrorOutput() && !fileErr))
         goto out;
 
-    // start the child thread
-    inf->task = CreateNewProcTags(
-            NP_Start,                StarterFunc,
-            NP_UserData,             inf,
-            inf->attr.stacksize == 0 ? TAG_IGNORE : NP_StackSize, inf->attr.stacksize,
-            NP_Name,                 name,
+    // start the child thread: clib4.library starts it, as a thread of this program's thread group
+    {
+        struct TagItem tags[] = {
+            { NP_Start,       (ULONG)StarterFunc },
+            { NP_UserData,    (ULONG)inf },
+            { inf->attr.stacksize == 0 ? TAG_IGNORE : NP_StackSize, (ULONG)inf->attr.stacksize },
+            { NP_Name,        (ULONG)name },
             /* A DOS child of the thread that starts it: when that thread is
              * not the main process and ends first, DOS stops it in its exit
              * ("Parent process has tried to exit before all children have")
              * or the child crashes in its own exit. Only the main process
              * keeps its threads as children; exit waits for the others. */
-            NP_Child,                (thisTask == (struct Task *) threads[0].task),
-            NP_Input,			     fileIn,
-            NP_CloseInput,		     TRUE,
-            NP_Output,			     fileOut,
-            NP_CloseOutput,		     TRUE,
-            NP_Error,			     fileErr,
-            NP_CloseError,		     TRUE,
-            NP_EntryData,			 newThreadMessage,
-            TAG_DONE);
+            { NP_Child,       (ULONG)(thisTask == (struct Task *) threads[0].task) },
+            { NP_Input,       (ULONG)fileIn },
+            { NP_CloseInput,  TRUE },
+            { NP_Output,      (ULONG)fileOut },
+            { NP_CloseOutput, TRUE },
+            { NP_Error,       (ULONG)fileErr },
+            { NP_CloseError,  TRUE },
+            { NP_EntryData,   (ULONG)newThreadMessage },
+            { TAG_DONE,       0 }
+        };
+
+        /* An older library: started here, in no thread group; that library's own search still finds the thread. */
+#ifdef ARIAOS4
+        if (library_starts_threads())
+            /* Through the interface, not libc.a's stub: a program may link another libc.a. */
+            inf->task = (struct Process *)((struct Clib4IFace *) IClib4)->__reap_start_thread((APTR)StarterFunc, tags);
+        else
+#endif
+            inf->task = CreateNewProcTagList(tags);
+    }
 
 out:
     if (0 == inf->task) {

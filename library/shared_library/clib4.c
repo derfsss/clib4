@@ -98,10 +98,15 @@
 #include "stdlib_constructor.h"
 #endif /* _STDLIB_CONSTRUCTOR_H */
 
+#include "reap.h"
+
 /* This is variable defines where to start to bind unix local ports using inet addresses */
 struct UnixSocket {
     int            port;
     struct fd     *fd;
+#ifdef ARIAOS4
+    struct _clib4 *owner;
+#endif
     char           name[PATH_MAX];
 };
 
@@ -161,6 +166,8 @@ extern BOOL reent_init(struct _clib4 *__clib4, BOOL fallback);
 #define D(x) ;
 #endif // DEBUG
 
+/* Entry point of the library object. Run as a command it fails: the library is
+ * opened, never started. Same on every architecture. */
 int32
 _start(STRPTR args, int32 arglen, struct ExecBase *sysbase) {
     (void) (args);
@@ -487,7 +494,9 @@ static void closeLibraries() {
     }
 }
 
-/* Select the functions optimized for the CPU in the interface iface. */
+#if !defined(__arm__) && !defined(__aarch64__)
+/* Select the functions optimized for the CPU in the interface iface.
+ * PowerPC only: the CPU-family vectors (AltiVec, SPE, 4xx). ARM keeps the generic ones. */
 static void
 selectCpuFunctions(struct Clib4IFace *iface, const struct Clib4Resource *res) {
     switch (res->cpufamily) {
@@ -537,6 +546,7 @@ selectCpuFunctions(struct Clib4IFace *iface, const struct Clib4Resource *res) {
             }
     }
 }
+#endif
 
 struct Clib4Library *libOpen(struct LibraryManagerInterface *Self, uint32 version) {
     if (version > VERSION) {
@@ -648,9 +658,12 @@ struct Clib4Library *libOpen(struct LibraryManagerInterface *Self, uint32 versio
         IExec->ReleaseSemaphore(&res->mapLock);
 
         D(bug("(libOpen) Enabling clib4 optimizations\n"));
+#if !defined(__arm__) && !defined(__aarch64__)
+        /* PowerPC only: the CPU-family vectors (AltiVec, SPE, 4xx). ARM keeps the generic ones. */
         selectCpuFunctions(IClib4, res);
 #ifdef __SPE__
         selectCpuFunctions(ISpeClib4, res);
+#endif
 #endif
 
         /* Let's start.. */
@@ -842,6 +855,9 @@ struct Clib4Library *libOpen(struct LibraryManagerInterface *Self, uint32 versio
             /* At this point exe is fully initialized */
             __clib4->__fully_initialized = TRUE;
             __clib4->__lib_open_count = 1;
+#ifdef ARIAOS4
+            __reap_program_add(__clib4);
+#endif
             SHOWMSG("Library initialized");
         }
     }
@@ -858,6 +874,33 @@ struct Clib4Library *libOpen(struct LibraryManagerInterface *Self, uint32 versio
     return libBase;
 }
 
+/* What a program still has attached goes, with the keymap locked by the caller. */
+void __shm_detach_all(struct Clib4Resource *res, struct _clib4 *__clib4) {
+    for (int s = 0; s < __SHM_TRACKING_MAX; s++) {
+        if (__clib4->__shm_tracking[s].id >= 0) {
+            struct shmid_ds *si = GetIPCById(&res->shmcx.keymap,
+                                             __clib4->__shm_tracking[s].id);
+            if (si) {
+                si->shm_nattach--;
+                if (si->shm_nattach == 0 && (si->flags & SHMFLG_DeleteMe)) {
+                    res->shmcx.totshm -= si->shm_segsz;
+                    /* Out of the map first (the id is checked against
+                     * the object), then destroyed inline: shm_destroy
+                     * is static in sysv_shmget.c */
+                    IPCRmId(&res->shmcx.keymap, __clib4->__shm_tracking[s].id, NULL);
+                    if (si->shm_amp) {
+                        IExec->FreeVec(si->shm_amp);
+                    }
+                    IExec->FreeVec(si);
+                }
+            }
+            __clib4->__shm_tracking[s].id = -1;
+            __clib4->__shm_tracking[s].addr = NULL;
+        }
+    }
+    __clib4->__shm_tracking_count = 0;
+}
+
 BPTR libExpunge(struct LibraryManagerInterface *Self) {
     BPTR result = 0;
     struct Clib4Library *libBase = (struct Clib4Library *) Self->Data.LibBase;
@@ -867,8 +910,14 @@ BPTR libExpunge(struct LibraryManagerInterface *Self) {
      * library to expunge when memory runs short, whoever has it open, and
      * the resource below is what libOpen() and libClose() find each
      * process' context through: freed under running programs, a close skips
-     * its process' teardown and the next open makes no context at all. */
+     * its process' teardown and the next open makes no context at all.
+     * On ARiAOS4 the reaper must also stop first (__reap_stop()): while it
+     * cannot, programs still use the resource and all of it stays. */
+#ifdef ARIAOS4
+    if (libBase->libNode.lib_OpenCnt || !__reap_stop()) {
+#else
     if (libBase->libNode.lib_OpenCnt) {
+#endif
         libBase->libNode.lib_Flags |= LIBF_DELEXP;
         return result;
     }
@@ -962,6 +1011,11 @@ BPTR libClose(struct LibraryManagerInterface *Self) {
         }
         __clib4->__lib_open_count = 0;
 
+#ifdef ARIAOS4
+        /* Closed from outside from here on, it is left to dos alone: this context is about to go. */
+        __reap_program_remove(__clib4);
+#endif
+
         /* Call external destructors only for -nostartfiles executables.
          * For normal executables, call_main() already calls _end_ctors(__EXT_DTOR_LIST__),
          * and if _main() failed before call_main(), no constructor has run.
@@ -1001,6 +1055,10 @@ BPTR libClose(struct LibraryManagerInterface *Self) {
          * buffered for stdout and stderr through these handles. */
         SHOWMSG("Calling workbench_exit");
         workbench_exit();
+#ifdef ARIAOS4
+        /* Its threads are done with: the task is in no thread group, and the shell that ran it is no thread of it. */
+        __reap_threads_done();
+#endif
 
         /* Now safe to restore task priority and deallocate resources */
         /* Restore the task priority, if libOpen() changed it. */
@@ -1019,29 +1077,7 @@ BPTR libClose(struct LibraryManagerInterface *Self) {
         if (__clib4->__shm_tracking_count > 0) {
             SHOWMSG("Auto-detaching orphaned SHM segments");
             IPCLock(&res->shmcx.keymap);
-            for (int s = 0; s < __SHM_TRACKING_MAX; s++) {
-                if (__clib4->__shm_tracking[s].id >= 0) {
-                    struct shmid_ds *si = GetIPCById(&res->shmcx.keymap,
-                                                     __clib4->__shm_tracking[s].id);
-                    if (si) {
-                        si->shm_nattach--;
-                        if (si->shm_nattach == 0 && (si->flags & SHMFLG_DeleteMe)) {
-                            res->shmcx.totshm -= si->shm_segsz;
-                            /* Out of the map first (the id is checked against
-                             * the object), then destroyed inline: shm_destroy
-                             * is static in sysv_shmget.c */
-                            IPCRmId(&res->shmcx.keymap, __clib4->__shm_tracking[s].id, NULL);
-                            if (si->shm_amp) {
-                                IExec->FreeVec(si->shm_amp);
-                            }
-                            IExec->FreeVec(si);
-                        }
-                    }
-                    __clib4->__shm_tracking[s].id = -1;
-                    __clib4->__shm_tracking[s].addr = NULL;
-                }
-            }
-            __clib4->__shm_tracking_count = 0;
+            __shm_detach_all(res, __clib4);
             IPCUnlock(&res->shmcx.keymap);
         }
 
@@ -1167,6 +1203,10 @@ uint32 clib4Release(struct Clib4IFace *Self) {
 /* These are generic. Replace if you need more fancy stuff */
 static uint32 _manager_Obtain(struct LibraryManagerInterface *Self) {
     uint32 res;
+#if defined(__arm__) || defined(__aarch64__)
+    /* ARM: the compiler's atomic (ldrex/strex); the PowerPC lwarx loop is below */
+    res = __atomic_add_fetch(&Self->Data.RefCount, 1, __ATOMIC_SEQ_CST);
+#else
     __asm__ __volatile__(
             "1:	lwarx	%0,0,%1\n"
             "addic	%0,%0,1\n"
@@ -1175,12 +1215,16 @@ static uint32 _manager_Obtain(struct LibraryManagerInterface *Self) {
             : "=&r" (res)
             : "r" (&Self->Data.RefCount)
             : "cc", "memory");
+#endif
 
     return res;
 }
 
 static uint32 _manager_Release(struct LibraryManagerInterface *Self) {
     uint32 res;
+#if defined(__arm__) || defined(__aarch64__)
+    res = __atomic_sub_fetch(&Self->Data.RefCount, 1, __ATOMIC_SEQ_CST);
+#else
     __asm__ __volatile__(
             "1:	lwarx	%0,0,%1\n"
             "addic	%0,%0,-1\n"
@@ -1189,6 +1233,7 @@ static uint32 _manager_Release(struct LibraryManagerInterface *Self) {
             : "=&r" (res)
             : "r" (&Self->Data.RefCount)
             : "cc", "memory");
+#endif
 
     return res;
 }
@@ -1371,6 +1416,10 @@ struct Clib4Library *libInit(struct Clib4Library *libBase, BPTR seglist, struct 
             goto out;
         }
     }
+
+#ifdef ARIAOS4
+    __reap_init();
+#endif
 
     Clib4Base = libBase;
 

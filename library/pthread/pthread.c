@@ -570,6 +570,16 @@ static int *__pthread_sigmask_location(void) {
     return &inf->sigmask;
 }
 
+/* errno is per thread (dos.h, __thread_errno_hook): the calling thread's
+ * own, or NULL for the main thread and a task that is no pthread. */
+static int *__pthread_errno_location(void) {
+    ThreadInfo *inf = GetCurrentThreadInfo();
+
+    if (inf == NULL || inf == &threads[0])
+        return NULL;
+    return &inf->errno_value;
+}
+
 /* poll()/select() (dos.h, __thread_cancel_pending_hook): does the calling
  * thread have a cancellation pending that it would act on? */
 static int __pthread_cancel_pending(void) {
@@ -585,14 +595,6 @@ static int __pthread_cancel_pending(void) {
  * pthread_exit() ends it, so a pthread_join() waiting for it returns. The
  * main thread, a task this library did not create, and a thread already
  * ending return, and _exit() removes the task as before. */
-static int *__pthread_errno_location(void) {
-    ThreadInfo *inf = GetCurrentThreadInfo();
-
-    if (inf == NULL || inf == &threads[0])
-        return NULL;
-    return &inf->errno_value;
-}
-
 static void __pthread_exit_from_exit(void) {
     ThreadInfo *inf = GetCurrentThreadInfo();
 

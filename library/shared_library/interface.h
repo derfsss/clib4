@@ -1399,12 +1399,61 @@ struct Clib4IFace {
     ssize_t (* pwritev) (int file_descriptor, const struct iovec *iov, int vec_count, off_t offset);                                                 /* 4532 */
     int (* dup3) (int file_descriptor1, int file_descriptor2, int flags);                                                                             /* 4536 */
     int (* siginterrupt) (int sig, int flag);                                                                                                        /* 4540 */
-    int (* mkfifo) (const char *path_name, mode_t mode);                                                                                             /* 4544 */
-    int (* accept4) (int sockfd, struct sockaddr *cliaddr, socklen_t *addrlen, int flags);                                                           /* 4548 */
-    const char * (* __get_ctype_table) (void);                                                                                                       /* 4552 */
+    const char * (* __get_ctype_table) (void);                                                                                                       /* 4544 */
+    APTR (* __reap_start_thread) (APTR entry, const struct TagItem *tags);                                                                            /* 4548 */
+    int (* mkfifo) (const char *path_name, mode_t mode);                                                                                              /* 4552 */
+    int (* accept4) (int sockfd, struct sockaddr *cliaddr, socklen_t *addrlen, int flags);                                                            /* 4556 */
 };
 
-#ifdef __PIC__
+#if defined(__arm__)
+/*
+ * ARM stub: the same job as the PowerPC one (load IClib4, jump through the
+ * vector at the interface offset), without a common routine. Only ip is used,
+ * so r0-r3, the stack and lr reach the library exactly as the caller left them,
+ * and the library returns straight to the caller. ldr takes a 12-bit offset,
+ * so vectors at 4096 and above first add 4096 to ip. The stub's unwind index
+ * entry says "cannot unwind" (it keeps no frame); a walk of a task's frames
+ * that comes back through a call of it reads the branch through ip in it.
+ */
+#define Clib4Call2(function, offset)     \
+   asm(".arm                            \n\
+	    .section	\".text\"        \n\
+	    .align 2                     \n\
+	    .globl " #function "         \n\
+	    .type	" #function ", %function \n\
+" #function ":                       \n\
+	    .fnstart                     \n\
+	    .cantunwind                  \n\
+	    ldr  ip, 2f                  \n\
+	    ldr  ip, [ip]                \n\
+	    .if " #offset " >= 4096      \n\
+	    add  ip, ip, #4096           \n\
+	    .endif                       \n\
+	    ldr  pc, [ip, #((" #offset ") & 4095)] \n\
+	    .align 2                     \n\
+2:	    .word IClib4                 \n\
+	    .fnend                       \n\
+	    .size	" #function ", .-" #function)
+#elif defined(__aarch64__)
+/*
+ * AArch64 stub (32-bit pointers): load IClib4 and branch through the vector at
+ * the interface offset. Only x16 and x17, the intra-procedure-call registers,
+ * are used, so x0-x7, the stack and x30 reach the library exactly as the
+ * caller left them, and the library returns straight to the caller. The
+ * vectors are 32-bit words; ldr's scaled offset reaches 16380, past the last.
+ */
+#define Clib4Call2(function, offset)     \
+   asm(".section	\".text\"        \n\
+	    .p2align 2                   \n\
+	    .globl " #function "         \n\
+	    .type	" #function ", %function \n\
+" #function ":                       \n\
+	    adrp x16, IClib4             \n\
+	    ldr  w16, [x16, #:lo12:IClib4] \n\
+	    ldr  w17, [x16, #" #offset "] \n\
+	    br   x17                     \n\
+	    .size	" #function ", .-" #function)
+#elif defined(__PIC__)
 #define Clib4Call2(function, offset)     \
    asm(".section	\".text\"        \n\
 	    .align 2                     \n\

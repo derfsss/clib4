@@ -105,6 +105,14 @@ extern struct DOSIFace *IDOS;
 extern struct ExecIFace *IExec;
 extern struct MMUIFace  *__IMMU; /* cached MMU interface from libInit */
 
+/* ARM is built with -Os, where a plain C99 inline is not always inlined, and the call then
+ * needs an external definition that nothing provides. static makes each use local. */
+#if defined(__arm__) || defined(__aarch64__)
+#define CLIB4_INLINE static inline
+#else
+#define CLIB4_INLINE inline
+#endif
+
 /* kill.c: raise the signals kill() left pending that are not in keep and
  * not blocked; TRUE when one has a handler (run only if run_handlers) */
 extern BOOL __kill_deliver(struct _clib4 *__clib4, uint32 keep, BOOL run_handlers);
@@ -117,7 +125,7 @@ __kill_wake_mask(struct _clib4 *__clib4) {
 }
 
 /* Faster __check_abort version used when __clib4 is available in the caller function */
-inline void
+CLIB4_INLINE void
 __check_abort_f(struct _clib4 *__clib4) {
 	/* Another thread ended the process (_exit() on a pthread): the main
 	 * process leaves through its own exit path with that thread's value.
@@ -160,7 +168,7 @@ __check_abort_f(struct _clib4 *__clib4) {
  * socket calls), on their way back and where they hold no lock: while the
  * exit ends the program's other threads, a thread other than the main one
  * ends here. The exit wakes these calls with SIGBREAKF_CTRL_C. */
-inline void
+CLIB4_INLINE void
 __check_thread_end_f(struct _clib4 *__clib4) {
 	if (__clib4->__end_thread_at_exit != NULL &&
 		(struct Task *)__clib4->self != (IExec->FindTask)(NULL))
@@ -176,7 +184,7 @@ __check_thread_end_f(struct _clib4 *__clib4) {
 /* Called by the main task's blocking socket calls before they wait: a wake
  * left over from a signal whose handler ran while no such call was waiting
  * is dropped, so it does not interrupt a later call. */
-inline void
+CLIB4_INLINE void
 __clear_signal_wake_f(struct _clib4 *__clib4) {
 	if (__clib4->__signal_wake_pending &&
 		(struct Task *)__clib4->self == (IExec->FindTask)(NULL)) {
@@ -187,7 +195,7 @@ __clear_signal_wake_f(struct _clib4 *__clib4) {
 
 /* TRUE if a signal handler has woken the main task since the last
  * __clear_signal_wake_f(); the wake is consumed. */
-inline BOOL
+CLIB4_INLINE BOOL
 __take_signal_wake_f(struct _clib4 *__clib4) {
 	if (__clib4->__signal_wake_pending &&
 		(struct Task *)__clib4->self == (IExec->FindTask)(NULL)) {
@@ -201,7 +209,7 @@ __take_signal_wake_f(struct _clib4 *__clib4) {
 /* The signal mask of the calling task: its own for a thread that
  * pthread_create() made, the process' (__signals_blocked) for the main
  * thread and any other task. */
-inline int *
+CLIB4_INLINE int *
 __current_sigmask_f(struct _clib4 *__clib4) {
 	int *mask = NULL;
 
@@ -224,7 +232,7 @@ extern BOOL __deliver_thread_signals(struct _clib4 *__clib4);
 extern BOOL __restart_after_thread_signals(struct _clib4 *__clib4, int result);
 extern BOOL __interrupted_by_signal(struct _clib4 *__clib4);
 
-inline void
+CLIB4_INLINE void
 __check_abort(void) {
     struct _clib4 *__clib4 = __CLIB4;
 

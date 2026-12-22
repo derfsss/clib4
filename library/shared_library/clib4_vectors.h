@@ -1224,9 +1224,13 @@ static void *CLIB4_VECTORS[] = {
         (void *) (pwritev),                               /* 4532 */
         (void *) (dup3),                                  /* 4536 */
         (void *) (siginterrupt),                          /* 4540 */
-        (void *) (mkfifo),                                /* 4544 */
-        (void *) (accept4),                               /* 4548 */
-        (void *) (__get_ctype_table),                     /* 4552 */
+        (void *) (__get_ctype_table),                     /* 4544 */
+
+        /* a program's thread, started as one of its thread group */
+        (void *) (__reap_start_thread),                   /* 4548 */
+
+        (void *) (mkfifo),                                /* 4552 */
+        (void *) (accept4),                               /* 4556 */
 
         (void *)-1
 };

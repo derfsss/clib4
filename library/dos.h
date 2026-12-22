@@ -22,6 +22,9 @@
 #include <exec/types.h>
 #include <exec/lists.h>
 #include <exec/semaphores.h>
+/* struct StackSwapStruct is a member of struct _clib4 below; its definition is
+ * in exec/tasks.h, which the PowerPC SDK's own includes happened to pull in. */
+#include <exec/tasks.h>
 
 /* The CPU time of one task of a program, counted by exec's tc_Launch and
  * tc_Switch hooks (see time/cpu_clock.c): time base ticks in the slices it
@@ -720,22 +723,6 @@ struct _clib4 {
      * ending. Without libpthread both stay NULL. */
     int (*__thread_cancel_pending_hook)(void);
     void (*__thread_testcancel_hook)(void);
-    /* The default random() state table, one per program. x points into it
-     * until initstate() or setstate() selects a table of the caller's. */
-    uint32_t __random_state[32];
-
-    /* The task priority before libOpen() applied __priority, put back by
-     * libClose(). Only valid if __priority is in the range -128..127. */
-    int __old_priority;
-
-    /* Set by libpthread while the exit ends the program's other threads
-     * (__pthread_exit_func), NULL otherwise. A thread other than the main
-     * one that comes back from a blocking call into the library calls it
-     * through __check_thread_end_f() and ends there, as a cancelled thread,
-     * instead of returning into a program that is ending. Kept last so that
-     * no existing field changes offset. */
-    void (*__end_thread_at_exit)(void);
-
     /* errno is per thread (POSIX): libpthread sets this to a function that
      * gives the calling thread's own errno, or NULL for the main process and
      * any task that is no pthread; those use _errno above. */
@@ -759,6 +746,7 @@ struct _clib4 {
     /* clib4.library's own way to remove the calling thread's ITIMER_REAL
      * timer: libpthread.a calls it when a thread ends. */
     void (*__itimer_kill)(void);
+
     /* Signal bit of the main process that kill() from another program sets
      * after it marked __kill_pending: pause(), sigsuspend(), the sleeps,
      * sigtimedwait() and select()/poll() of the main process wait for it as
@@ -766,13 +754,16 @@ struct _clib4 {
      * allocated, the signal waits for __check_abort_f()). */
     uint32_t __kill_wake_signal;
 
-    /* The time zone names __tzname[0] and __tzname[1] point to. The buffers
-     * keep their address for the life of the program and tzset() only
-     * rewrites their contents, so copies of the pointers (libc's tzname[],
-     * localtime()'s tm_zone) stay valid and current. Kept last so that no
-     * existing field changes offset. */
-    char __tzname_buf[2][TZNAME_MAX + 1];
-
+    /* CPU time: the main task's count, and clib4.library's functions that
+     * start and stop counting the calling task in a record (libpthread does
+     * it for each thread, whose ThreadInfo begins with one). libpthread sets
+     * __cpu_threads_hook to a function that gives the ticks of all threads
+     * but the main one, ended ones included; NULL without libpthread. Kept
+     * last so that no existing field changes offset. */
+    struct __cpu_clock __cpu_main;
+    BOOL (*__cpu_count_start)(struct __cpu_clock *cc);
+    void (*__cpu_count_stop)(struct __cpu_clock *cc);
+    uint64 (*__cpu_threads_hook)(void);
     /* Where bsdsocket.library writes its errno once the stack sets errno
      * through the error hook instead (__thread_safe_errno_h_errno). The
      * stack writes this variable after every call, failed or not, from
@@ -780,17 +771,38 @@ struct _clib4 {
      * any task's errno. Nothing reads it. Kept last so that no existing
      * field changes offset. */
     LONG __socket_errno_sink;
-
-    /* Counts the signals delivered to a handler of this program. A call
-     * that waits in a loop (a blocking pipe read or write) notes it before
-     * it waits and fails with EINTR when it has changed. */
-    volatile uint32_t __signals_caught;
+    /* The time zone names __tzname[0] and __tzname[1] point to. The buffers
+     * keep their address for the life of the program and tzset() only
+     * rewrites their contents, so copies of the pointers (libc's tzname[],
+     * localtime()'s tm_zone) stay valid and current. Kept last so that no
+     * existing field changes offset. */
+    char __tzname_buf[2][TZNAME_MAX + 1];
 
     /* The encoding of the LC_CTYPE category, which _current_locale points
      * to, and the name setlocale(LC_ALL, NULL) returns. Kept last so that
      * no existing field changes offset. */
     char __locale_ctype_encoding[LOCALE_ENCODING_LEN];
     char __locale_all_name[LOCALE_ALL_NAME_LEN];
+
+    /* <ctype.h> in this process' LC_CTYPE (ctype/ctype_locale.c): the
+     * classes of the values -128..255 (__ctype_class_table[128 + c]; -1 is EOF,
+     * so always 0) and the case maps of tolower()/toupper(). setlocale()
+     * rewrites them in place; a program's __ctype_ptr points into the
+     * table (__get_ctype_table()). Kept last so that no existing field
+     * changes offset. */
+    char __ctype_class_table[128 + 256];
+    unsigned char __ctype_lower[256];
+    unsigned char __ctype_upper[256];
+    /* How many files, locks and scans of this program are in the ARiAOS4
+     * kernel's ledger now (shared_library/reap.c). Used by ARiAOS4 builds
+     * only, but present in every build, so that struct _clib4 has the same
+     * layout everywhere. Kept last so that no existing field changes offset. */
+    volatile uint32 __reap_tracked;
+
+    /* Counts the signals delivered to a handler of this program. A call
+     * that waits in a loop (a blocking pipe read or write) notes it before
+     * it waits and fails with EINTR when it has changed. */
+    volatile uint32_t __signals_caught;
 
     /* Set by raise() when it has sent the main task __SIGNAL_WAKE after
      * running a signal handler on another task; cleared at the start of the
@@ -817,30 +829,28 @@ struct _clib4 {
      * kill(), ^C) are checked against. See __current_sigmask_f(). Kept last
      * so that no existing field changes offset. */
     int *(*__thread_sigmask_hook)(void);
+
     /* This process' file mode creation mask (umask()), applied by open()
      * and mkdir(). One per process: it used to be a library global, so one
      * program's umask() changed every other program's. Kept last so that
      * no existing field changes offset. */
     mode_t __file_mode_mask;
-    /* CPU time: the main task's count, and clib4.library's functions that
-     * start and stop counting the calling task in a record (libpthread does
-     * it for each thread, whose ThreadInfo begins with one). libpthread sets
-     * __cpu_threads_hook to a function that gives the ticks of all threads
-     * but the main one, ended ones included; NULL without libpthread. Kept
-     * last so that no existing field changes offset. */
-    struct __cpu_clock __cpu_main;
-    BOOL (*__cpu_count_start)(struct __cpu_clock *cc);
-    void (*__cpu_count_stop)(struct __cpu_clock *cc);
-    uint64 (*__cpu_threads_hook)(void);
-    /* <ctype.h> in this process' LC_CTYPE (ctype/ctype_locale.c): the
-     * classes of the values -128..255 (__ctype_class_table[128 + c]; -1 is EOF,
-     * so always 0) and the case maps of tolower()/toupper(). setlocale()
-     * rewrites them in place; a program's __ctype_ptr points into the
-     * table (__get_ctype_table()). Kept last so that no existing field
-     * changes offset. */
-    char __ctype_class_table[128 + 256];
-    unsigned char __ctype_lower[256];
-    unsigned char __ctype_upper[256];
+
+    /* The default random() state table, one per program. x points into it
+     * until initstate() or setstate() selects a table of the caller's. */
+    uint32_t __random_state[32];
+
+    /* The task priority before libOpen() applied __priority, put back by
+     * libClose(). Only valid if __priority is in the range -128..127. */
+    int __old_priority;
+
+    /* Set by libpthread while the exit ends the program's other threads
+     * (__pthread_exit_func), NULL otherwise. A thread other than the main
+     * one that comes back from a blocking call into the library calls it
+     * through __check_thread_end_f() and ends there, as a cancelled thread,
+     * instead of returning into a program that is ending. Kept last so that
+     * no existing field changes offset. */
+    void (*__end_thread_at_exit)(void);
 };
 
 /* The ticks in CC, the record of a task that is not running now: read again

@@ -6,6 +6,10 @@
 #include "stdio_headers.h"
 #endif /* _STDIO_HEADERS_H */
 
+#ifdef ARIAOS4
+#include "../shared_library/reap.h"
+#endif
+
 // #ifndef _STDIO_PROTOS_H
 #include "stdio_protos.h"
 // #endif /* _STDIO_PROTOS_H */
@@ -183,6 +187,47 @@ resume_position(struct _clib4 *__clib4, struct fd *fd, BPTR file, BOOL grow) {
     fd->fd_Position = target;
 
     return 1;
+}
+
+/*
+ * A read of a console does not come back until a line has been finished, and the
+ * break signal does not end it. So the console is asked, in short slices, whether
+ * a read would be answered, with a break looked at between them. A handler that
+ * fails the request (a second result that is not zero) gets the plain read, and so
+ * does one that is not a console: its WaitForChar can answer no for ever, or take
+ * the line it reports. A console says it is one when asked what it is.
+ */
+#define CONSOLE_BREAK_POLL_US 100000
+
+static BOOL __stream_is_console(BPTR file) {
+    struct FileHandle *fh = (struct FileHandle *) BADDR(file);
+    struct InfoData id __attribute__((aligned(4)));
+
+    id.id_DiskType = 0;
+    if (fh->fh_MsgPort == NULL ||
+        !(IDOS->DoPkt)(fh->fh_MsgPort, ACTION_HANDLER_INFO, (int32) MKBADDR(&id), 0, 0, 0, 0))
+        return FALSE;
+
+    return id.id_DiskType == ID_CON || id.id_DiskType == ID_RAWCON;
+}
+
+static void __wait_console_input(struct _clib4 *__clib4, struct fd *fd, BPTR file) {
+    if (!__stream_is_console(file))
+        return;
+
+    while (__clib4->__check_abort_enabled) {
+        /* A break can end the program here: it closes the descriptors on its way. */
+        __fd_unlock(fd);
+        __check_abort_f(__clib4);
+        __fd_lock(fd);
+
+        if (__resolve_fd_file(fd) != file)
+            break;
+
+        SetIoErr(0);
+        if (WaitForChar(file, CONSOLE_BREAK_POLL_US) != DOSFALSE || IoErr() != 0)
+            break;
+    }
 }
 
 int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_action_message *fam) {
@@ -398,6 +443,15 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
                             SetBlockingMode(file, SBM_BLOCKING);
                     }
                     goto out;
+                }
+
+                if (FLAG_IS_SET(fd->fd_Flags, FDF_IS_INTERACTIVE) && FLAG_IS_CLEAR(fd->fd_Flags, FDF_NON_BLOCKING)) {
+                    __wait_console_input(__clib4, fd, file);
+                    file = __resolve_fd_file(fd);
+                    if (file == BZERO) {
+                        fam->fam_Error = EBADF;
+                        goto out;
+                    }
                 }
 
                 result = (int64_t) Read(file, (APTR)fam->fam_Data, (LONG)fam->fam_Size);
@@ -635,6 +689,11 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
                         SHOWMSG("Closing file...");
 
 						if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_NO_CLOSE_BPTR)) {
+#ifdef ARIAOS4
+                            if (FLAG_IS_SET(fd->fd_Flags, FDF_IN_LEDGER)) {
+                                __reap_untracked(__clib4);
+                            }
+#endif
                        		/* NIL: is handled by dos.library itself, without a handler (its
                        		 * fh_MsgPort is NULL). Close() frees such a handle but returns
                        		 * zero without setting IoErr(), so that result is not a failure.
@@ -787,6 +846,10 @@ int64_t __fd_hook_entry(struct _clib4 *__clib4, struct fd *fd, struct file_actio
                 if (is_aliased) {
                     __remove_fd_alias(__clib4, fd);
                 } else if (fd->fd_DefaultFile != BZERO) {
+#ifdef ARIAOS4
+                    if (FLAG_IS_SET(fd->fd_Flags, FDF_IN_LEDGER))
+                        __reap_untracked(__clib4);
+#endif
                     UnLock(fd->fd_DefaultFile);
                     fd->fd_DefaultFile = BZERO;
                 }

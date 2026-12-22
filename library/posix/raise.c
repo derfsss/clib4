@@ -127,10 +127,10 @@ __raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled) {
                         Signal((struct Task *) __clib4->self, __SIGNAL_WAKE);
                     }
 
-                    if (sig == SIGINT || sig == SIGTERM || sig == SIGKILL) {
-                        __set_errno_r(__clib4, EINTR);
+                    /* The handler returned: what was going on carries on, so a read that
+                       then succeeds leaves errno alone. */
+                    if (sig == SIGINT || sig == SIGTERM || sig == SIGKILL)
                         SetSignal(0, SIGBREAKF_CTRL_C);
-                    }
 
                     SHOWMSG("done.");
                 }
