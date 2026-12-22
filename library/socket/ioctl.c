@@ -134,11 +134,16 @@ static BOOL writeSize(BPTR fh, LONG mode, uint32 rows, uint32 columns) {
          * Afterwards the console goes back to the mode the descriptor's
          * termios settings ask for. */
         SetMode(fh, DOSTRUE); /* RAW mode for escape-sequence write */
-        snprintf(buffer, 50, "\x9b%dt\x9b%du", columns + 1, rows + 1);
+        /* CSI n t sets the page length (rows), CSI n u the line length
+           (columns), each as a count. */
+        snprintf(buffer, 50, "\x9b%lut\x9b%luu", (unsigned long) rows, (unsigned long) columns);
         int bufferLen = strlen(buffer);
         int bytesWritten = Write(fh, buffer, bufferLen);
         if (bytesWritten == bufferLen) {
-            struct Window *cliWindow = getCurrentCliWindow();
+            /* The console window of this handle, not the program's own
+               Shell window, which may be another one */
+            struct ConsoleWindowData *cd = ObtainConsoleDataTags(OCD_FileHandleInput, fh, TAG_END);
+            struct Window *cliWindow = (cd != NULL) ? cd->ConsoleWindow : NULL;
             if (cliWindow != NULL) {
                 struct IntuitionIFace *IIntuition = NULL;
                 struct Library *IntuitionBase;
@@ -168,6 +173,8 @@ static BOOL writeSize(BPTR fh, LONG mode, uint32 rows, uint32 columns) {
                     IntuitionBase = NULL;
                 }
             }
+            if (cd != NULL)
+                ReleaseConsoleData(cd);
             success = TRUE;
         }
         SetMode(fh, mode);
@@ -427,13 +434,28 @@ ioctl(int sockfd, int request, ... /* char *arg */) {
                 __set_errno(ENOTTY);
             }
         } else {
-            /* Write size will clear and refresh only the window.
-             * Console device don't support resizing via CSI
-             */
-            if (writeSize(tty, tty_mode(fd), size->ws_row, size->ws_col))
-                result = OK;
-            else
-                __set_errno(EIO);
+            uint32 cols, rows, xpixel, ypixel;
+            uint32 new_rows, new_cols;
+
+            /* Only a console window has a size to set: ENOTTY otherwise,
+               as for TIOCGWINSZ. A 0 keeps that dimension as it is. The
+               size the console already has is no change: nothing is
+               written, so the console goes on following its window when
+               that is resized, which it stops doing once a size is set.
+               Programs commonly set the size TIOCGWINSZ gave them. */
+            if (!readSize(tty, &rows, &cols, &xpixel, &ypixel)) {
+                __set_errno(ENOTTY);
+            } else {
+                new_rows = (size->ws_row != 0) ? size->ws_row : rows;
+                new_cols = (size->ws_col != 0) ? size->ws_col : cols;
+
+                if (new_rows == rows && new_cols == cols)
+                    result = OK;
+                else if (writeSize(tty, tty_mode(fd), new_rows, new_cols))
+                    result = OK;
+                else
+                    __set_errno(EIO);
+            }
         }
 
         __fd_unlock(fd);
