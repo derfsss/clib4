@@ -48,6 +48,7 @@ __getpw_r(const char *name, uid_t uid, struct passwd *pw, char *buffer, size_t b
     const char *end = buffer + bufsize;
     int error = 0;
     int saved_errno, lookup_error;
+    BOOL reports_errno;
 
     if (result == NULL)
         return EINVAL;
@@ -62,15 +63,20 @@ __getpw_r(const char *name, uid_t uid, struct passwd *pw, char *buffer, size_t b
 
     ObtainSemaphore(__clib4->usergroup_lock);
 
-    /* usergroup.library reports a failure in errno. Clear it for the call,
-       so that a NULL result tells "no such user" (no error, or one of the
-       codes that mean it) from a failure of the library, such as running
-       out of memory or a users file it cannot read; then put the caller's
-       errno back. */
+    /* usergroup.library reports a failure in the errno it was given when
+       it was set up (open_usergroup_library()): the main process's. There,
+       errno is cleared for the call, so that a NULL result tells "no such
+       user" (no error, or one of the codes that mean it) from a failure of
+       the library, such as running out of memory or a users file it cannot
+       read; then the caller's errno is put back. A thread has an errno of
+       its own, which the library does not write: there a NULL result is
+       "no such user", as before. */
+    reports_errno = (&errno == &__clib4->_errno);
     saved_errno = errno;
-    errno = 0;
+    if (reports_errno)
+        errno = 0;
     entry = (name != NULL) ? __getpwnam((STRPTR) name) : __getpwuid((LONG) uid);
-    lookup_error = errno;
+    lookup_error = reports_errno ? errno : 0;
     errno = saved_errno;
 
     if (entry == NULL) {
