@@ -48,6 +48,31 @@ void __pthread_exit_func(void);
 void __attribute__((constructor, used)) __pthread_init();
 void __attribute__((destructor, used)) __pthread_exit();
 
+/* Set while __pthread_exit_func() ends the program's threads. Kept here,
+ * not read from struct _clib4, which an older clib4.library does not give
+ * that field. */
+static volatile BOOL exit_ends_threads = FALSE;
+
+/* The first clib4.library whose struct _clib4 has __end_thread_at_exit. */
+#define END_THREAD_VERSION      2
+#define END_THREAD_REVISION     8
+
+/* An older clib4.library has no such field: a write to it would land past
+ * the end of its struct _clib4. */
+static BOOL
+library_ends_threads(void) {
+    struct Library *lib = OpenLibrary("clib4.library", END_THREAD_VERSION);
+    BOOL ok = FALSE;
+
+    if (lib != NULL) {
+        ok = (BOOL) (lib->lib_Version > END_THREAD_VERSION ||
+                     (lib->lib_Version == END_THREAD_VERSION && lib->lib_Revision >= END_THREAD_REVISION));
+        CloseLibrary(lib);
+    }
+
+    return ok;
+}
+
 struct MinList join_list;
 ThreadInfo threads[PTHREAD_THREADS_MAX];
 APTR thread_sem = NULL;
@@ -498,15 +523,19 @@ _pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *mutex, const stru
             return ETIMEDOUT;
         else if (sigs & (SIGBREAKF_CTRL_C | (inf != NULL ? inf->cancel_signal_mask : 0))) {
             pthread_testcancel();
-            // Re-Enable CTRL-C in case a signal handler is installed
-            if (sigs & SIGBREAKF_CTRL_C)
+            /* Re-Enable CTRL-C in case a signal handler is installed; not the
+               break with which the exit wakes the threads: with cancellation
+               disabled, it would end every later wait at once */
+            if ((sigs & SIGBREAKF_CTRL_C) && !exit_ends_threads)
                 Signal(task, SIGBREAKF_CTRL_C);
         }
     } else {
         if (sigs & (SIGBREAKF_CTRL_C | (inf != NULL ? inf->cancel_signal_mask : 0))) {
             pthread_testcancel();
-            // Re-Enable CTRL-C in case a signal handler is installed
-            if (sigs & SIGBREAKF_CTRL_C)
+            /* Re-Enable CTRL-C in case a signal handler is installed; not the
+               break with which the exit wakes the threads: with cancellation
+               disabled, it would end every later wait at once */
+            if ((sigs & SIGBREAKF_CTRL_C) && !exit_ends_threads)
                 Signal(task, SIGBREAKF_CTRL_C);
         }
     }
@@ -747,6 +776,7 @@ void __pthread_exit_func(void) {
     pthread_t i;
     ThreadInfo *inf;
     ULONG waited = 0;
+    BOOL ends_threads;
     struct DOSIFace *IDOS = _IDOS;
     SHOWMSG("[__pthread_exit_func :] Pthread __pthread_exit_func called.\n");
     
@@ -770,7 +800,10 @@ void __pthread_exit_func(void) {
      * return on. From here on, such a call ends the thread on its way back
      * (__check_thread_end_f()) instead of returning into the program,
      * whatever the thread's cancel state, since the program is ending. */
-    __CLIB4->__end_thread_at_exit = __pthread_end_thread_at_exit;
+    exit_ends_threads = TRUE;
+    ends_threads = library_ends_threads();
+    if (ends_threads)
+        __CLIB4->__end_thread_at_exit = __pthread_end_thread_at_exit;
     for (i = PTHREAD_FIRST_THREAD_SLOT; i < PTHREAD_THREADS_MAX; i++) {
         inf = &threads[i];
         if (inf->status != THREAD_STATE_IDLE && inf->task != NULL) {
@@ -815,10 +848,6 @@ void __pthread_exit_func(void) {
         }
     }
 
-    /* Every thread has ended. */
-    __CLIB4->__end_thread_at_exit = NULL;
-    __CLIB4->__thread_take_signals_hook = NULL;
-    __CLIB4->__thread_sigmask_hook = NULL;
     /* A thread started by another thread is no DOS child of this process,
      * so DOS does not hold back this exit (and the unloading of the code the
      * thread still runs on its way out) until its process is gone. Wait for
@@ -829,6 +858,14 @@ void __pthread_exit_func(void) {
             __pthread_unparented_pids[i] = 0;
         }
     }
+
+    /* Every thread has ended. */
+    exit_ends_threads = FALSE;
+    if (ends_threads) {
+        __CLIB4->__end_thread_at_exit = NULL;
+    }
+    __CLIB4->__thread_take_signals_hook = NULL;
+    __CLIB4->__thread_sigmask_hook = NULL;
 
 	MutexObtain(thread_sem);
 	inf = &threads[0];

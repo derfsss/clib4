@@ -1203,7 +1203,7 @@ out:
         __stdio_unlock(__clib4);
 
     if (thread_ending)
-        __check_thread_end_f(__clib4);
+        __check_thread_end_f(__clib4, TRUE);
 
     if (cancel_pending && __clib4->__thread_testcancel_hook != NULL)
         __clib4->__thread_testcancel_hook();

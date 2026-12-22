@@ -148,7 +148,7 @@ out:
 
     __check_abort_f(__clib4);
 
-    __check_thread_end_f(__clib4);
+    __check_thread_end_f(__clib4, (BOOL) (result < 0 && __get_errno() == EINTR));
 
     RETURN(result);
     return (result);

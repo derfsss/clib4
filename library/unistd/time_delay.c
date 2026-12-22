@@ -142,7 +142,7 @@ __time_delay(ULONG timercmd, struct timeval *tv, BOOL *by_alarm, BOOL *by_break)
         __kill_deliver(__clib4, 0, TRUE);
         __set_errno_r(__clib4, EINTR);
     }
-    __check_thread_end_f(__clib4);
+    __check_thread_end_f(__clib4, (BOOL) (result != 0 || (signals & SIGBREAKF_CTRL_C) != 0));
 
     RETURN(result);
     return result;

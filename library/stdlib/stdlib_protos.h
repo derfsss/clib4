@@ -164,15 +164,30 @@ __check_abort_f(struct _clib4 *__clib4) {
 	}
 }
 
-/* Called by the calls a thread can block in for a long time (sleep(), the
- * socket calls), on their way back and where they hold no lock: while the
- * exit ends the program's other threads, a thread other than the main one
- * ends here. The exit wakes these calls with SIGBREAKF_CTRL_C. */
+/* TRUE while the exit ends the program's other threads, in a thread other
+ * than the main one. */
+CLIB4_INLINE BOOL
+__thread_end_pending_f(struct _clib4 *__clib4) {
+	return (BOOL)(__clib4->__end_thread_at_exit != NULL &&
+		(struct Task *)__clib4->self != (IExec->FindTask)(NULL));
+}
+
+/* Called by the calls a thread can block in for a long time (sleep(),
+ * pause(), select(), the socket calls), on their way back and where they
+ * hold no lock of their own, when the call was interrupted: while the exit
+ * ends the program's other threads, a thread other than the main one ends
+ * here. The exit wakes these calls with SIGBREAKF_CTRL_C. A call that
+ * completed (interrupted FALSE) returns as usual, so that the program can
+ * release what it holds (a mutex locked around a send(), say); the break,
+ * which __check_abort_f() may have taken, is sent again so that the next
+ * blocking call is interrupted and ends the thread. */
 CLIB4_INLINE void
-__check_thread_end_f(struct _clib4 *__clib4) {
-	if (__clib4->__end_thread_at_exit != NULL &&
-		(struct Task *)__clib4->self != (IExec->FindTask)(NULL))
-		__clib4->__end_thread_at_exit();
+__check_thread_end_f(struct _clib4 *__clib4, BOOL interrupted) {
+	if (__thread_end_pending_f(__clib4)) {
+		if (interrupted)
+			__clib4->__end_thread_at_exit();
+		(IExec->Signal)((IExec->FindTask)(NULL), SIGBREAKF_CTRL_C);
+	}
 }
 
 /* A signal handler that runs on another task (SIGALRM is raised by the

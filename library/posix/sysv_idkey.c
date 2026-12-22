@@ -500,7 +500,7 @@ IPCWaitInterrupted(int why) {
             break;
         case IPC_WAIT_BREAK:
             /* The exit ends the program's other threads with ^C: one ends here */
-            __check_thread_end_f(__clib4);
+            __check_thread_end_f(__clib4, TRUE);
             /* Left set for the break check, which raises SIGINT (or ends the
              * program for an exit on another thread) */
             SetSignal(SIGBREAKF_CTRL_C, SIGBREAKF_CTRL_C);
