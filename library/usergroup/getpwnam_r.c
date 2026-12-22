@@ -47,6 +47,7 @@ __getpw_r(const char *name, uid_t uid, struct passwd *pw, char *buffer, size_t b
     char *next = buffer;
     const char *end = buffer + bufsize;
     int error = 0;
+    int saved_errno, lookup_error;
 
     if (result == NULL)
         return EINVAL;
@@ -61,8 +62,22 @@ __getpw_r(const char *name, uid_t uid, struct passwd *pw, char *buffer, size_t b
 
     ObtainSemaphore(__clib4->usergroup_lock);
 
+    /* usergroup.library reports a failure in errno. Clear it for the call,
+       so that a NULL result tells "no such user" (no error, or one of the
+       codes that mean it) from a failure of the library, such as running
+       out of memory or a users file it cannot read; then put the caller's
+       errno back. */
+    saved_errno = errno;
+    errno = 0;
     entry = (name != NULL) ? __getpwnam((STRPTR) name) : __getpwuid((LONG) uid);
-    if (entry != NULL) {
+    lookup_error = errno;
+    errno = saved_errno;
+
+    if (entry == NULL) {
+        if (lookup_error != 0 && lookup_error != ENOENT && lookup_error != ESRCH &&
+            lookup_error != EBADF && lookup_error != EPERM)
+            error = lookup_error;
+    } else {
         pw->pw_uid = entry->pw_uid;
         pw->pw_gid = entry->pw_gid;
 
@@ -96,6 +111,11 @@ getpwnam_r(const char *name, struct passwd *pw, char *buffer, size_t bufsize, st
     } else {
         error = __getpw_r(name, 0, pw, buffer, bufsize, result);
     }
+
+    /* POSIX asks only for the result, but callers such as wordexp() test
+       errno for ERANGE to retry with a larger buffer. */
+    if (error != 0)
+        __set_errno(error);
 
     __check_abort();
 
