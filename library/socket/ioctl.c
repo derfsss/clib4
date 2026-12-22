@@ -124,19 +124,45 @@ static BOOL readSize(BPTR fh, uint32 *rows, uint32 *columns, uint32 *xpixel, uin
     return ok;
 }
 
-static BOOL writeSize(BPTR fh, LONG mode, uint32 rows, uint32 columns) {
+/* Append the sequence for one dimension: CSI n t sets the page length
+ * (rows), CSI n u the line length (columns), each as a count; without a
+ * count ('bare'), the console takes its size from its window again and
+ * follows the window when that is resized. 0 leaves the dimension alone. */
+static void
+appendSize(char *buffer, size_t size, uint32 wanted, BOOL bare, char final) {
+    size_t used = strlen(buffer);
+
+    if (wanted == 0)
+        return;
+
+    if (bare)
+        snprintf(buffer + used, size - used, "\x9b%c", final);
+    else
+        snprintf(buffer + used, size - used, "\x9b%lu%c", (unsigned long) wanted, final);
+}
+
+static BOOL writeSize(BPTR fh, LONG mode, uint32 rows, uint32 columns, uint32 window_rows, uint32 window_columns) {
     BOOL success = FALSE;
 
     if (fh) {
         char buffer[51] = {0};
+        /* A size set with a count does not show in the console unit
+           (readSize() still gives the window's). So the window's own size
+           is sent without a count: that is how a program that narrowed the
+           console puts it back. A bare sequence makes the console take
+           both dimensions from its window, so it is sent only when every
+           dimension asked for is the window's; otherwise each is a count. */
+        BOOL bare = (rows == 0 || rows == window_rows) && (columns == 0 || columns == window_columns);
+
+        appendSize(buffer, sizeof(buffer), rows, bare, 't');
+        appendSize(buffer, sizeof(buffer), columns, bare, 'u');
+        if (buffer[0] == '\0')
+            return TRUE;
 
         /* SetMode returns success/failure, not the previous mode.
          * Afterwards the console goes back to the mode the descriptor's
          * termios settings ask for. */
         SetMode(fh, DOSTRUE); /* RAW mode for escape-sequence write */
-        /* CSI n t sets the page length (rows), CSI n u the line length
-           (columns), each as a count. */
-        snprintf(buffer, 50, "\x9b%lut\x9b%luu", (unsigned long) rows, (unsigned long) columns);
         int bufferLen = strlen(buffer);
         int bytesWritten = Write(fh, buffer, bufferLen);
         if (bytesWritten == bufferLen) {
@@ -435,23 +461,15 @@ ioctl(int sockfd, int request, ... /* char *arg */) {
             }
         } else {
             uint32 cols, rows, xpixel, ypixel;
-            uint32 new_rows, new_cols;
 
             /* Only a console window has a size to set: ENOTTY otherwise,
-               as for TIOCGWINSZ. A 0 keeps that dimension as it is. The
-               size the console already has is no change: nothing is
-               written, so the console goes on following its window when
-               that is resized, which it stops doing once a size is set.
-               Programs commonly set the size TIOCGWINSZ gave them. */
+               as for TIOCGWINSZ. A 0 keeps that dimension as it is; the
+               window's own size hands the size back to the window (see
+               writeSize()). */
             if (!readSize(tty, &rows, &cols, &xpixel, &ypixel)) {
                 __set_errno(ENOTTY);
             } else {
-                new_rows = (size->ws_row != 0) ? size->ws_row : rows;
-                new_cols = (size->ws_col != 0) ? size->ws_col : cols;
-
-                if (new_rows == rows && new_cols == cols)
-                    result = OK;
-                else if (writeSize(tty, tty_mode(fd), new_rows, new_cols))
+                if (writeSize(tty, tty_mode(fd), size->ws_row, size->ws_col, rows, cols))
                     result = OK;
                 else
                     __set_errno(EIO);
