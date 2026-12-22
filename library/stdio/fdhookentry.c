@@ -467,6 +467,15 @@ fd_hook_once(struct _clib4 *__clib4, struct fd *fd, struct file_action_message *
                                     restore_mode = FALSE;
                                     break;
                                 }
+                                /* Meanwhile select() or poll() on another thread
+                                   may have taken a byte to look for data: it is
+                                   the next byte of the pipe. */
+                                if (position_owner(fd)->fd_HasHeldByte) {
+                                    fam->fam_Data[0] = (char) position_owner(fd)->fd_HeldByte;
+                                    position_owner(fd)->fd_HasHeldByte = FALSE;
+                                    result = 1;
+                                    break;
+                                }
                             }
 
                             if (pipe_wait_interrupted(__clib4, interrupting)) {
