@@ -324,7 +324,8 @@ _pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *mutex, const stru
  * gets the ones of those that ended the wait (0 for one that did not wait).
  * The return value is the same as _pthread_cond_timedwait()'s: a wake by
  * one of these bits is a spurious wake-up (0), never EINTR. sem_timedwait()
- * uses it to see a signal. abstime is measured against clock_type, or the
+ * uses it to see a signal, and handles a CTRL-C itself; without woken it is
+ * handled here. abstime is measured against clock_type, or the
  * condition's clock with COND_OWN_CLOCK. */
 int
 _pthread_cond_timedwait_wake(pthread_cond_t *cond, pthread_mutex_t *mutex, clockid_t clock_type,
@@ -341,7 +342,8 @@ _pthread_cond_timedwait_wake(pthread_cond_t *cond, pthread_mutex_t *mutex, clock
     struct TimeRequest *timerIO = NULL;
     BOOL useTimerDevice = FALSE;
     struct timespec deadline = { 0, 0 };
-    BOOL timedOutByPoll = FALSE;
+    BOOL timedOut = FALSE;
+    BOOL break_held = FALSE;
 
     if (woken != NULL)
         *woken = 0;
@@ -462,6 +464,20 @@ _pthread_cond_timedwait_wake(pthread_cond_t *cond, pthread_mutex_t *mutex, clock
             SendIO((struct IORequest *) timerIO);
         }
     }
+    /* A CTRL-C that is still set after an earlier wait handled it is one the
+     * program does not act on (SIGINT is ignored): it is there for the program
+     * to see. Put aside, it does not end this wait at once, and it is set
+     * again afterwards. The break stays in the mask, because the end of the
+     * process wakes the thread with it, and one sent for that is kept. */
+    if (inf != NULL && inf->break_left && woken == NULL && !exit_ends_threads) {
+        break_held = (SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C) != 0;
+        inf->break_left = FALSE;
+        if (break_held && __CLIB4->__exit_requested) {
+            Signal(task, SIGBREAKF_CTRL_C);
+            break_held = FALSE;
+        }
+    }
+
     // prepare a waiter node
     waiter.task = task;
     waiter.signalled = FALSE;
@@ -505,7 +521,7 @@ _pthread_cond_timedwait_wake(pthread_cond_t *cond, pthread_mutex_t *mutex, clock
             clock_gettime(clock_type, &now);
             if ((now.tv_sec > deadline.tv_sec) ||
                 (now.tv_sec == deadline.tv_sec && now.tv_nsec >= deadline.tv_nsec)) {
-                timedOutByPoll = TRUE;
+                timedOut = TRUE;
                 break;
             }
 
@@ -556,44 +572,49 @@ _pthread_cond_timedwait_wake(pthread_cond_t *cond, pthread_mutex_t *mutex, clock
         _exit(__CLIB4->__exit_value);
     }
 
-    if (abstime) {
-        BOOL timedOut = timedOutByPoll;
+    if (useTimerDevice) {
+        timedOut = (sigs & (1 << timerPort->mp_SigBit)) != 0;
 
-        if (useTimerDevice) {
-            timedOut = (sigs & (1 << timerPort->mp_SigBit)) != 0;
+        // Reset the timer IO for reuse (abort if still pending, then wait for completion)
+        if (!CheckIO((struct IORequest *) timerIO))
+            AbortIO((struct IORequest *) timerIO);
+        WaitIO((struct IORequest *) timerIO);
+        /* See comment in CondWaitCleanupHandler: prevent double-Remove(). */
+        timerIO->Request.io_Flags |= IOF_QUICK;
+    }
 
-            // Reset the timer IO for reuse (abort if still pending, then wait for completion)
-            if (!CheckIO((struct IORequest *) timerIO))
-                AbortIO((struct IORequest *) timerIO);
-            WaitIO((struct IORequest *) timerIO);
-            /* See comment in _pthread_obtain_sema_timed: prevent double-Remove(). */
-            timerIO->Request.io_Flags |= IOF_QUICK;
-        }
+    /* A signal that took this waiter off the list must not be lost to
+       a timeout that arrived at the same time. */
+    if (waiter.signalled)
+        timedOut = FALSE;
 
-        /* A signal that took this waiter off the list must not be lost to
-           a timeout that arrived at the same time. */
-        if (timedOut && !waiter.signalled)
-            return ETIMEDOUT;
-        else if (sigs & (SIGBREAKF_CTRL_C | (inf != NULL ? inf->cancel_signal_mask : 0))) {
-            pthread_testcancel();
-            /* Re-Enable CTRL-C in case a signal handler is installed; not the
-               break with which the exit wakes the threads: with cancellation
-               disabled, it would end every later wait at once */
-            if ((sigs & SIGBREAKF_CTRL_C) && !exit_ends_threads)
-                Signal(task, SIGBREAKF_CTRL_C);
-        }
-    } else {
-        if (sigs & (SIGBREAKF_CTRL_C | (inf != NULL ? inf->cancel_signal_mask : 0))) {
-            pthread_testcancel();
-            /* Re-Enable CTRL-C in case a signal handler is installed; not the
-               break with which the exit wakes the threads: with cancellation
-               disabled, it would end every later wait at once */
-            if ((sigs & SIGBREAKF_CTRL_C) && !exit_ends_threads)
-                Signal(task, SIGBREAKF_CTRL_C);
+    if (!timedOut && (sigs & (SIGBREAKF_CTRL_C | (inf != NULL ? inf->cancel_signal_mask : 0))))
+        pthread_testcancel();
+
+    if (break_held)
+        Signal(task, SIGBREAKF_CTRL_C);
+
+    /* The wait took the CTRL-C: set it again for whoever handles it; not the
+       break with which the exit wakes the threads: with cancellation
+       disabled, it would end every later wait at once. */
+    if ((sigs & SIGBREAKF_CTRL_C) && !exit_ends_threads) {
+        Signal(task, SIGBREAKF_CTRL_C);
+
+        /* SIGINT's action runs now, or in the main process for another
+           thread, as in the library's other waits: left for later, the break
+           would end every wait of the caller's loop at once. The mutex is let
+           go, since a handler may use it and the default action ends the
+           program. The caller sees a spurious wake-up. */
+        if (woken == NULL && !timedOut) {
+            pthread_mutex_unlock(mutex);
+            __check_abort_f(__CLIB4);
+            pthread_mutex_lock(mutex);
+            if (inf != NULL)
+                inf->break_left = (SetSignal(0, 0) & SIGBREAKF_CTRL_C) != 0;
         }
     }
 
-    return 0;
+    return timedOut ? ETIMEDOUT : 0;
 }
 
 int

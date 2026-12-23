@@ -145,6 +145,9 @@ typedef struct {
 
 	/* A caller-given stack: the StackSwap structure, kept here and not on the stack it swaps away from */
 	struct StackSwapStruct swap;
+	/* A condition wait left a CTRL-C set that the program does not act on
+	 * (_pthread_cond_timedwait_wake()) */
+	BOOL break_left;
 #if defined(CLIBMUT_SETJMPOUT)
 	volatile int mutJumped;
 #endif
