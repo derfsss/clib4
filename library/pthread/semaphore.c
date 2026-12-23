@@ -336,7 +336,8 @@ sem_timedwait(sem_t *sem, const struct timespec *abstime) {
     while (sem->value == 0 && result == 0) {
         ULONG woken = 0;
 
-        result = _pthread_cond_timedwait_wake(&sem->count_nonzero, &sem->lock, abstime, FALSE, wake, &woken);
+        result = _pthread_cond_timedwait_wake(&sem->count_nonzero, &sem->lock, COND_OWN_CLOCK, abstime, FALSE,
+                                              wake, &woken);
         if ((woken & __SIGNAL_WAKE) != 0)
             took_wake = TRUE;
         if (result != 0 || sem->value != 0 || woken == 0)

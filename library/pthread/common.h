@@ -206,8 +206,10 @@ void _pthread_rwlock_lazy_init(pthread_rwlock_t *lock);
 int _pthread_mutex_init(pthread_mutex_t *mutex, const pthread_mutexattr_t *attr, BOOL staticinit);
 int _pthread_obtain_sema_timed(struct SignalSemaphore *sema, const struct timespec *abstime, int shared);
 int _pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *mutex, const struct timespec *abstime, BOOL relative);
-int _pthread_cond_timedwait_wake(pthread_cond_t *cond, pthread_mutex_t *mutex, const struct timespec *abstime, BOOL relative,
-                                 ULONG wake, ULONG *woken);
+/* The clock for a condition wait: the condition's own (pthread_condattr_setclock()) */
+#define COND_OWN_CLOCK ((clockid_t) -1)
+int _pthread_cond_timedwait_wake(pthread_cond_t *cond, pthread_mutex_t *mutex, clockid_t clock_type,
+                                 const struct timespec *abstime, BOOL relative, ULONG wake, ULONG *woken);
 int _pthread_cond_broadcast(pthread_cond_t *cond, BOOL onlyfirst);
 void __pthread_cleanup_push_library(void (*routine)(void *), void *arg);
 BOOL __pthread_ended_by_exit(ThreadInfo *inf);

@@ -17,13 +17,7 @@ pthread_cond_clockwait(pthread_cond_t *cond, pthread_mutex_t *mutex, clockid_t c
 	if (clock_id != CLOCK_REALTIME && clock_id != CLOCK_MONOTONIC)
 		return EINVAL;
 
-	/* Temporarily override the clock type for this wait, then restore it */
-	clockid_t old_clock = cond->condattr.clock_type;
-	cond->condattr.clock_type = clock_id;
-
-	int ret = _pthread_cond_timedwait(cond, mutex, abstime, FALSE);
-
-	cond->condattr.clock_type = old_clock;
-
-	return ret;
+	/* The clock is this wait's only: the condition's own stays as it is for
+	 * the other threads waiting on it. */
+	return _pthread_cond_timedwait_wake(cond, mutex, clock_id, abstime, FALSE, SIGBREAKF_CTRL_C, NULL);
 }
