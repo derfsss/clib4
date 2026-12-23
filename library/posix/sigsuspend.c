@@ -23,7 +23,18 @@ sigsuspend(const sigset_t *mask) {
         goto out;
     }
 
+    /* A pending signal the new mask unblocks is delivered by sigprocmask()
+       itself: then the wait is over before it began, and pause() would
+       wait for another one. */
+    uint32_t caught = __clib4->__signals_caught;
+
     if (sigprocmask(SIG_SETMASK, mask, &omask) < 0) {
+        goto out;
+    }
+
+    if (__clib4->__signals_caught != caught) {
+        sigprocmask(SIG_SETMASK, &omask, (sigset_t *) NULL);
+        __set_errno_r(__clib4, EINTR);
         goto out;
     }
 

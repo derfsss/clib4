@@ -6,6 +6,29 @@
 #include "signal_headers.h"
 #endif /* _SIGNAL_HEADERS_H */
 
+/* POSIX: "If there are any pending unblocked signals after the call to
+   sigprocmask(), at least one of those signals shall be delivered before
+   sigprocmask() returns." A raise() of a blocked signal is pending in
+   local_raised_signals_blocked (raise.c), a kill() from another task in
+   __kill_pending (kill.c, for the main process). Each one taken is raised
+   once; one still blocked by a handler that is running stays pending. */
+static void
+deliver_unblocked(struct _clib4 *__clib4, sigset_t mask) {
+    int sig;
+
+    for (sig = SIGHUP; sig < NSIG && sig < 32; sig++) {
+        uint32 bit = 1U << sig;
+
+        if ((__clib4->local_raised_signals_blocked & bit) == 0 || (mask & bit) != 0 ||
+            (__clib4->local_signals_blocked & bit) != 0)
+            continue;
+        if ((__atomic_fetch_and(&__clib4->local_raised_signals_blocked, ~bit, __ATOMIC_SEQ_CST) & bit) != 0)
+            raise(sig);
+    }
+
+    __kill_deliver(__clib4, 0, TRUE);
+}
+
 int
 sigprocmask(int how, const sigset_t *set, sigset_t *oset) {
     int result = ERROR;
@@ -56,6 +79,8 @@ sigprocmask(int how, const sigset_t *set, sigset_t *oset) {
                 (*mask) = (*set);
                 break;
         }
+
+        deliver_unblocked(__clib4, *mask);
     }
 
     result = OK;
