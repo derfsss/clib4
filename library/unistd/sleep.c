@@ -33,7 +33,7 @@ sleep(unsigned int seconds) {
     if (ITimer != NULL)
         GetUpTime(&t0);
 
-    error = __time_delay(TR_ADDREQUEST, &tv, &by_alarm, &by_break); // EINTR can be returned inside the call
+    error = __time_delay(TR_ADDREQUEST, &tv, &by_alarm, &by_break, TRUE); // EINTR can be returned inside the call
 
     /* A SIGALRM without a handler ends the program by its default action,
      * as on Linux. */

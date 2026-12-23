@@ -21,12 +21,15 @@ extern struct TimeRequest *TimeReq;
  * signal from kill() that ran a handler ended the delay early. A ^C also ends
  * it early, with 0 and *by_break set (if given): it is posted again for the
  * caller's __check_abort_f(), which runs the SIGINT handler, so only the
- * caller can tell whether a handler ran. */
+ * caller can tell whether a handler ran.
+ * With cancel_point the delay is a cancellation point: a thread that is
+ * cancelled ends here. Without it, a cancel does not disturb the delay. */
 int
-__time_delay(ULONG timercmd, struct timeval *tv, BOOL *by_alarm, BOOL *by_break) {
+__time_delay(ULONG timercmd, struct timeval *tv, BOOL *by_alarm, BOOL *by_break, BOOL cancel_point) {
     ENTER();
     ULONG wait_mask, kill_wake;
     int result = 0;
+    int alarm_wake = __ALARM_WAKE_NONE;
     struct _clib4 *__clib4 = __CLIB4;
     struct MsgPort *messagePort;
     struct TimeRequest *timeRequest;
@@ -46,7 +49,13 @@ __time_delay(ULONG timercmd, struct timeval *tv, BOOL *by_alarm, BOOL *by_break)
        left (its handler has run, the timer process signalled while this thread
        was busy) must not end it at once. A kill() that came before is still
        pending in __kill_pending, and taken below. */
-    SetSignal(0, SIGF_SINGLE | __clib4->_interrupting_alarm_signal | kill_wake);
+    SetSignal(0, SIGF_SINGLE | kill_wake);
+    __alarm_wait_begin(__clib4);
+
+    /* After the clear, which may have taken the signal of a cancel */
+    if (cancel_point)
+        __testcancel_f(__clib4);
+
     messagePort = AllocSysObjectTags(ASOT_PORT,
                                      ASOPORT_AllocSig, FALSE,
                                      ASOPORT_Signal,   SIGB_SINGLE,
@@ -93,7 +102,17 @@ __time_delay(ULONG timercmd, struct timeval *tv, BOOL *by_alarm, BOOL *by_break)
             result = EINTR;
             break;
         }
-        if (signals & (SIGBREAKF_CTRL_C | __clib4->_interrupting_alarm_signal))
+        /* Whatever woke it: acted on below, with nothing left to free */
+        if (cancel_point && __cancel_pending_f(__clib4))
+            break;
+        if (signals & __clib4->_interrupting_alarm_signal) {
+            alarm_wake = __alarm_wake(__clib4);
+            if (alarm_wake == __ALARM_WAKE_CANCEL && !cancel_point)
+                alarm_wake = __ALARM_WAKE_NONE;
+            if (alarm_wake != __ALARM_WAKE_NONE)
+                break;
+        }
+        if (signals & SIGBREAKF_CTRL_C)
             break;
         /* The port signal is SIGF_SINGLE, which others use too */
         if (CheckIO((struct IORequest *) timeRequest) != NULL)
@@ -112,13 +131,13 @@ __time_delay(ULONG timercmd, struct timeval *tv, BOOL *by_alarm, BOOL *by_break)
         (struct Task *) __clib4->self == FindTask(NULL))
         SetSignal(__SIGNAL_WAKE, __SIGNAL_WAKE);
 
-    if (signals & __clib4->_interrupting_alarm_signal) {
+    if (alarm_wake != __ALARM_WAKE_NONE) {
         SHOWMSG("Received __clib4->_interrupting_alarm_signal");
         /* Return EINTR since the request has been interrupted by alarm */
         __set_errno_r(__clib4, EINTR);
         result = EINTR;
         if (by_alarm != NULL)
-            *by_alarm = TRUE;
+            *by_alarm = (BOOL) (alarm_wake == __ALARM_WAKE_ALARM);
     } else if (signals & SIGBREAKF_CTRL_C) {
         SHOWMSG("Received SIGBREAKF_CTRL_C. Reset it to set state");
         /* Reset SIGBREAKF_CTRL_C to set state since __check_abort can
@@ -138,11 +157,13 @@ __time_delay(ULONG timercmd, struct timeval *tv, BOOL *by_alarm, BOOL *by_break)
     FreeSysObject(ASOT_PORT, messagePort);
 
     /* Its handler runs now that the timer request is done with */
-    if (result == EINTR && !(signals & __clib4->_interrupting_alarm_signal)) {
+    if (result == EINTR && alarm_wake == __ALARM_WAKE_NONE) {
         __kill_deliver(__clib4, 0, TRUE);
         __set_errno_r(__clib4, EINTR);
     }
     __check_thread_end_f(__clib4, (BOOL) (result != 0 || (signals & SIGBREAKF_CTRL_C) != 0));
+    if (cancel_point)
+        __testcancel_f(__clib4);
 
     RETURN(result);
     return result;

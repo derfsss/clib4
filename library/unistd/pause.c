@@ -16,11 +16,13 @@ int pause(void) {
 	uint32 signals;
 
 	SetSignal(0, wait_mask);
+	__alarm_wait_begin(__clib4);
 	signals = 0;
 	/* After the clear, so that a request whose break came just before it is
 	   not lost: the end of this thread while the program exits, or exit()
 	   on another thread or in a SIGALRM handler */
 	__check_thread_end_f(__clib4, TRUE);
+	__testcancel_f(__clib4);
 	if (__clib4->__exit_requested && (struct Task *) __clib4->self == FindTask(NULL)) {
 		__clib4->__exit_requested = FALSE;
 		_exit(__clib4->__exit_value);
@@ -34,6 +36,7 @@ int pause(void) {
 		   It ends the wait only if a handler ran. */
 		signals = Wait(wait_mask | __SIGNAL_WAKE);
 		__check_thread_end_f(__clib4, TRUE);
+		__testcancel_f(__clib4);
 		if ((signals & __SIGNAL_WAKE) != 0 && __deliver_thread_signals(__clib4))
 			break;
 		if (signals & SIGBREAKF_CTRL_C) {
@@ -48,6 +51,10 @@ int pause(void) {
 			break;
 		}
 		if (signals & ~(kill_wake | __SIGNAL_WAKE)) {
+			/* In a thread, a signal that is not SIGALRM: a cancel while
+			   cancellation is disabled does not end the wait */
+			if (__alarm_wake(__clib4) == __ALARM_WAKE_NONE)
+				continue;
 			/* A SIGALRM: a kill() that came with it is raised too */
 			__kill_deliver(__clib4, 0, TRUE);
 			break;

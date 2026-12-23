@@ -47,6 +47,63 @@ __itimer_find(struct _clib4 *__clib4, BOOL *on_timer) {
     return NULL;
 }
 
+/* The timer of the calling task, NULL if it has none or runs on a timer
+ * process. The node stays: only its owner frees it. */
+static struct TimerNode *
+itimer_own(struct _clib4 *__clib4) {
+    struct TimerNode *node;
+    BOOL on_timer;
+
+    if (__clib4->__itimer_semaphore == NULL || IsMinListEmpty(&__clib4->tmr_real_list))
+        return NULL;
+
+    ObtainSemaphore(__clib4->__itimer_semaphore);
+    node = __itimer_find(__clib4, &on_timer);
+    ReleaseSemaphore(__clib4->__itimer_semaphore);
+
+    return on_timer ? NULL : node;
+}
+
+/* Called before a wait that SIGALRM interrupts: one that came earlier does
+ * not count. */
+void
+__alarm_wait_begin(struct _clib4 *__clib4) {
+    SetSignal(0, __clib4->_interrupting_alarm_signal);
+
+    if ((struct Task *) __clib4->self != FindTask(NULL)) {
+        struct TimerNode *node = itimer_own(__clib4);
+
+        if (node != NULL)
+            __atomic_store_n(&node->tn_Fired, 0, __ATOMIC_SEQ_CST);
+    }
+}
+
+/* What _interrupting_alarm_signal, received in a wait, means to the calling
+ * task (__ALARM_WAKE_...). The main task allocated the signal, for SIGALRM.
+ * In a thread the same bit is the one pthread_cancel() uses, if the thread
+ * could have it, and SIGALRM of a timer of its own is told by tn_Fired. */
+int
+__alarm_wake(struct _clib4 *__clib4) {
+    struct TimerNode *node;
+
+    if ((struct Task *) __clib4->self == FindTask(NULL))
+        return __ALARM_WAKE_ALARM;
+
+    if (__cancel_pending_f(__clib4))
+        return __ALARM_WAKE_CANCEL;
+
+    node = itimer_own(__clib4);
+    if (node != NULL && __atomic_exchange_n(&node->tn_Fired, 0, __ATOMIC_SEQ_CST) != 0)
+        return __ALARM_WAKE_ALARM;
+
+    /* A libpthread that does not tell whether a cancel is pending: let the
+     * wait end, so that the thread can find out */
+    if (__clib4->__thread_cancel_pending_hook == NULL)
+        return __ALARM_WAKE_CANCEL;
+
+    return __ALARM_WAKE_NONE;
+}
+
 /* Wait until the timer process has ended. Only its parent may wait for it. */
 static void
 itimer_wait_end(uint32 pid) {

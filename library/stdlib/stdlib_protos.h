@@ -221,6 +221,28 @@ __take_signal_wake_f(struct _clib4 *__clib4) {
 	return FALSE;
 }
 
+/* Does the calling thread have a cancellation pending that it would act on? */
+CLIB4_INLINE BOOL
+__cancel_pending_f(struct _clib4 *__clib4) {
+	return (BOOL)(__clib4->__thread_cancel_pending_hook != NULL &&
+		__clib4->__thread_cancel_pending_hook() != 0);
+}
+
+/* A cancellation point: ends the calling thread if a cancellation is pending
+ * that it would act on. Called with no lock held and nothing left to free. */
+CLIB4_INLINE void
+__testcancel_f(struct _clib4 *__clib4) {
+	if (__cancel_pending_f(__clib4) && __clib4->__thread_testcancel_hook != NULL)
+		__clib4->__thread_testcancel_hook();
+}
+
+/* time/setitimer.c: the waits that SIGALRM interrupts */
+#define __ALARM_WAKE_NONE   0 /* nothing for this task: wait on */
+#define __ALARM_WAKE_ALARM  1 /* SIGALRM was raised */
+#define __ALARM_WAKE_CANCEL 2 /* pthread_cancel() */
+extern void __alarm_wait_begin(struct _clib4 *__clib4);
+extern int __alarm_wake(struct _clib4 *__clib4);
+
 /* The signal mask of the calling task: its own for a thread that
  * pthread_create() made, the process' (__signals_blocked) for the main
  * thread and any other task. */

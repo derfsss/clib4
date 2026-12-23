@@ -39,6 +39,8 @@ _msgsnd(int qid, const void *msg, size_t mlen, int flags) {
 
     struct Clib4Resource *res = (APTR) OpenResource(RESOURCE_NAME);
 
+    __testcancel_f(__CLIB4);
+
 redo: /* Retry after waiting for queue to not be full. */
 
     wp = 0;
@@ -108,6 +110,8 @@ redo: /* Retry after waiting for queue to not be full. */
         int why = WaitList(wp);
 
         waited = TRUE;
+        if (why == IPC_WAIT_CANCEL)
+            __testcancel_f(__CLIB4);
         if (why != IPC_WAIT_WOKEN && IPCWaitInterrupted(why)) {
             RETURN(-1);
             return -1;

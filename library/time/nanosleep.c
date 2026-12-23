@@ -41,7 +41,7 @@ nanosleep(const struct timespec *req, struct timespec *rem) {
 
     uint32_t caught = __clib4->__signals_caught;
     BOOL by_break;
-    int result = __time_delay(TR_ADDREQUEST, &tv, NULL, &by_break); // EINTR can be returned inside the call
+    int result = __time_delay(TR_ADDREQUEST, &tv, NULL, &by_break, TRUE); // EINTR can be returned inside the call
 
     /* A ^C that ended the delay runs its SIGINT handler here: if a handler
        ran, the sleep was interrupted by a signal */

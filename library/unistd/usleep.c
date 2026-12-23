@@ -6,8 +6,8 @@
 #include "unistd_headers.h"
 #endif /* _UNISTD_HEADERS_H */
 
-int
-usleep(unsigned long microseconds) {
+static int
+delay_microseconds(unsigned long microseconds, BOOL cancel_point) {
     int result;
 	struct _clib4 *__clib4 = __CLIB4;
     ENTER();
@@ -20,7 +20,7 @@ usleep(unsigned long microseconds) {
 
     uint32_t caught = __clib4->__signals_caught;
     BOOL by_break;
-    result = __time_delay(TR_ADDREQUEST, &tv, NULL, &by_break); // EINTR can be returned inside the call
+    result = __time_delay(TR_ADDREQUEST, &tv, NULL, &by_break, cancel_point); // EINTR can be returned inside the call
 
     /* A ^C that ended the delay runs its SIGINT handler here: if a handler
        ran, the sleep was interrupted by a signal */
@@ -36,4 +36,16 @@ usleep(unsigned long microseconds) {
 
     RETURN(result);
     return result;
+}
+
+int
+usleep(unsigned long microseconds) {
+    return delay_microseconds(microseconds, TRUE);
+}
+
+/* usleep() that is no cancellation point: for the library's own waits, while
+ * they hold something that a thread ending here would leave behind. */
+int
+__usleep_nocancel(unsigned long microseconds) {
+    return delay_microseconds(microseconds, FALSE);
 }

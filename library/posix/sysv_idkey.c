@@ -417,8 +417,16 @@ ipc_interrupt(struct _clib4 *__clib4, uint32 signals) {
         return IPC_WAIT_KILL;
     if (signals & SIGBREAKF_CTRL_C)
         return IPC_WAIT_BREAK;
-    if (signals & __clib4->_interrupting_alarm_signal)
-        return IPC_WAIT_ALARM;
+    if (signals & __clib4->_interrupting_alarm_signal) {
+        switch (__alarm_wake(__clib4)) {
+            case __ALARM_WAKE_ALARM:
+                return IPC_WAIT_ALARM;
+            case __ALARM_WAKE_CANCEL:
+                return IPC_WAIT_CANCEL;
+            default:
+                break;
+        }
+    }
     if (signals & __SIGNAL_WAKE)
         return IPC_WAIT_THREAD;
     return IPC_WAIT_WOKEN;
@@ -493,6 +501,12 @@ IPCWaitInterrupted(int why) {
         case IPC_WAIT_ALARM:
             /* Its handler has run; a kill() that came with it is raised too */
             __kill_deliver(__clib4, 0, TRUE);
+            interrupted = TRUE;
+            break;
+        case IPC_WAIT_CANCEL:
+            /* msgsnd() and msgrcv() are cancellation points and end the
+             * thread before they get here. semop() is not one: it fails with
+             * EINTR, so that the program gets to one. */
             interrupted = TRUE;
             break;
         case IPC_WAIT_THREAD:

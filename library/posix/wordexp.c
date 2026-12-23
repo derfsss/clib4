@@ -39,6 +39,9 @@
 
 #include "wordexp_glibc_compat.h"
 
+/* unistd/usleep.c: exec_comm() waits with a pipe and a child of its own */
+extern int __usleep_nocancel (unsigned long microseconds);
+
 /* Undefine the following line for the production version.  */
 /* #define NDEBUG 1 */
 #include <assert.h>
@@ -924,7 +927,7 @@ exec_comm (char *comm, char **word, size_t *word_length, size_t *max_length,
 	       * still alive wait a little and retry, otherwise drain.  */
 	      if (TEMP_FAILURE_RETRY (__waitpid (pid, &status, WNOHANG)) == 0)
 		{
-		  usleep (1000);
+		  __usleep_nocancel (1000);
 		  continue;
 		}
 	      if ((buflen = TEMP_FAILURE_RETRY (__read (fildes[0], buffer,
@@ -959,7 +962,7 @@ exec_comm (char *comm, char **word, size_t *word_length, size_t *max_length,
 	       * still alive wait a little and retry, otherwise drain.  */
 	      if (TEMP_FAILURE_RETRY (__waitpid (pid, &status, WNOHANG)) == 0)
 		{
-		  usleep (1000);
+		  __usleep_nocancel (1000);
 		  continue;
 		}
 	      if ((buflen = TEMP_FAILURE_RETRY (__read (fildes[0], buffer,

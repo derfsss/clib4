@@ -34,6 +34,8 @@ _msgrcv(int qid, void *msg, size_t mlen, long mtype, int flags) {
         return ret;
     }
 
+    __testcancel_f(__CLIB4);
+
     redo: /* Retry after waiting for queue to be non-empty */
 
     wp = 0;
@@ -110,6 +112,8 @@ _msgrcv(int qid, void *msg, size_t mlen, long mtype, int flags) {
         int why = WaitList(wp);
 
         waited = TRUE;
+        if (why == IPC_WAIT_CANCEL)
+            __testcancel_f(__CLIB4);
         if (why != IPC_WAIT_WOKEN && IPCWaitInterrupted(why)) {
             RETURN(-1);
             return -1;

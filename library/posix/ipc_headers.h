@@ -89,6 +89,7 @@ struct WProc {
 #define IPC_WAIT_ALARM  2 /* SIGALRM: its handler has run on the timer task */
 #define IPC_WAIT_KILL   3 /* a signal kill() left pending */
 #define IPC_WAIT_THREAD 4 /* a wake from raise() or pthread_kill() */
+#define IPC_WAIT_CANCEL 5 /* pthread_cancel() */
 
 struct Clib4Resource;
 

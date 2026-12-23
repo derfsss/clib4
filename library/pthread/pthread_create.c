@@ -186,7 +186,14 @@ ThreadBody(ThreadInfo *inf) {
     /* Allocate cancel signal for ALL threads (joinable and detached).
      * Previously this was inside the if(!detached) block, so detached
      * threads could not be cancelled (Signal(task, 0) is a no-op). */
-    inf->cancel_signal = AllocSignal(-1);
+    /* The bit that is the alarm signal in the main task, if it is free here:
+     * clib4.library's own waits (sleep(), pause(), msgrcv()) wait for it, so a
+     * cancel wakes them too. */
+    inf->cancel_signal = -1;
+    if (__clib4->_interrupting_alarm_signal_num >= 0)
+        inf->cancel_signal = AllocSignal(__clib4->_interrupting_alarm_signal_num);
+    if (inf->cancel_signal == -1)
+        inf->cancel_signal = AllocSignal(-1);
     if (inf->cancel_signal == -1) {
         inf->cancel_signal_mask = SIGBREAKF_CTRL_C;
         D(("StarterFunc: %s AllocSignal cancel failed, fallback SIGBREAKF_CTRL_C\n", inf->name));

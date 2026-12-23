@@ -62,6 +62,8 @@ struct TimerNode {
     void *tn_Startup;              /* The owner's start message, while it starts */
     void *tn_ExitJmp;              /* A jmp_buf of the timer process while a handler runs there:
                                       exit() in the handler goes back to it (itimer_tasks.c) */
+    uint32 tn_Fired;               /* SIGALRM was raised and the owner woken, which has not
+                                      seen it yet (__alarm_wake()) */
 };
 
 /* Category name handling variables.  */

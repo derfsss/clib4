@@ -40,7 +40,9 @@
  * - SIGALRM is raised here, on this process: a handler runs here, while the
  *   owner thread runs on (maybe on another core). Then the owner is signalled
  *   with _interrupting_alarm_signal, which ends its pause(), sleep() and the
- *   like with EINTR. A blocked SIGALRM stays pending (raise() keeps it), and
+ *   like with EINTR. Only the main task has allocated that signal: to a thread
+ *   it is a wake that may mean something else, so tn_Fired tells it that
+ *   SIGALRM was raised (__alarm_wake()). A blocked SIGALRM stays pending (raise() keeps it), and
  *   the timer goes on, as POSIX has it.
  * - A handler here may call setitimer()/alarm()/getitimer(): setitimer.c sees
  *   that it runs on the timer process and leaves the new value in tn_New,
@@ -271,8 +273,10 @@ itimer_real_task(void) {
             /* A blocked SIGALRM stays pending and interrupts nothing */
             else if (FLAG_IS_CLEAR(__clib4->__signals_blocked, sigmask(SIGALRM)) &&
                 __clib4->__signal_handler_table[SIGALRM - SIGHUP] != SIG_IGN &&
-                node->tn_Owner != NULL)
+                node->tn_Owner != NULL) {
+                __atomic_store_n(&node->tn_Fired, 1, __ATOMIC_SEQ_CST);
                 Signal(node->tn_Owner, __clib4->_interrupting_alarm_signal);
+            }
 
             /* The handler called setitimer()/alarm() */
             ObtainSemaphore(__clib4->__itimer_semaphore);
