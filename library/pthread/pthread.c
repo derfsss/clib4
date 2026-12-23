@@ -99,10 +99,6 @@ __pthread_cpu_ticks(void) {
 APTR tls_sem = NULL;
 TLSKey tlskeys[PTHREAD_KEYS_MAX];
 
-APTR timerMutex = NULL;
-struct TimeRequest *timedTimerIO = NULL;
-struct MsgPort *timedTimerPort = NULL;
-
 struct Library *_DOSBase = NULL;
 struct DOSIFace *_IDOS = NULL;
 
@@ -755,16 +751,6 @@ int __pthread_init_func(void) {
         inf->join_signal_mask = 1L << inf->join_signal;
     }
 
-    timerMutex = AllocSysObjectTags(ASOT_MUTEX, ASOMUTEX_Recursive, TRUE, TAG_DONE);
-
-    timedTimerPort = AllocSysObjectTags(ASOT_PORT, TAG_DONE);
-    timedTimerIO = AllocSysObjectTags(ASOT_IOREQUEST,
-                                      ASOIOR_ReplyPort, timedTimerPort,
-                                      ASOIOR_Size, sizeof(struct TimeRequest),
-                                      TAG_DONE);
-
-    OpenDevice(TIMERNAME, UNIT_WAITUNTIL, (struct IORequest *) timedTimerIO, 0);
-
     set_tls_register(inf);
 
     /* Mark all threads as IDLE */
@@ -969,19 +955,6 @@ void __pthread_exit_func(void) {
     if (tls_sem) {
         FreeSysObject(ASOT_MUTEX, tls_sem);
         tls_sem = NULL;
-    }
-    if (timerMutex) {
-        FreeSysObject(ASOT_MUTEX, timerMutex);
-        timerMutex = NULL;
-    }
-    if (timedTimerIO) {
-        CloseDevice((struct IORequest *) timedTimerIO);
-        FreeSysObject(ASOT_IOREQUEST, timedTimerIO);
-        timedTimerIO = NULL;
-    }
-    if (timedTimerPort) {
-        FreeSysObject(ASOT_PORT, timedTimerPort);
-        timedTimerPort = NULL;
     }
 
     /* No thread left: errno is the process's again */

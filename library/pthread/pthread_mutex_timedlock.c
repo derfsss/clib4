@@ -95,26 +95,50 @@ pthread_mutex_timedlock(pthread_mutex_t *mutex, const struct timespec *abstime) 
         return ETIMEDOUT;
     }
 
-    MutexObtain(timerMutex);
+    ThreadInfo *inf = GetCurrentThreadInfo();
 
-    uint32 sigMask = 1L << timedTimerPort->mp_SigBit;
+    /* A task that is no pthread has no timer: it polls */
+    if (inf == NULL) {
+        for (;;) {
+            struct timespec now;
 
-    timedTimerIO->Request.io_Command = TR_ADDREQUEST;
-    timedTimerIO->Request.io_Flags = 0;
-    TIMESPEC_TO_OLD_TIMEVAL(&timedTimerIO->Time, &timeout);
+            if (MutexAttempt(mutex->mutex)) {
+                MutexTaken(mutex, FALSE);
+                return 0;
+            }
+            clock_gettime(CLOCK_REALTIME, &now);
+            if (now.tv_sec > normabs.tv_sec ||
+                (now.tv_sec == normabs.tv_sec && now.tv_nsec >= normabs.tv_nsec))
+                return ETIMEDOUT;
+            Delay(1);
+        }
+    }
 
+    /* The thread's own timer, as for a timed condition wait: opened once, its
+     * port's signal is this thread's. */
+    struct TimeRequest *timerIO = &inf->timerIO;
+    if (!inf->timerOpen) {
+        if (!OpenTimerDevice((struct IORequest *) timerIO, &inf->timerPort, FindTask(NULL)))
+            return EINVAL;
+        inf->timerOpen = TRUE;
+    }
+
+    uint32 sigMask = 1UL << inf->timerPort.mp_SigBit;
+
+    timerIO->Request.io_Command = TR_ADDREQUEST;
+    timerIO->Request.io_Flags = 0;
+    TIMESPEC_TO_OLD_TIMEVAL(&timerIO->Time, &timeout);
     SetSignal(0, sigMask);
-    SendIO((struct IORequest *) timedTimerIO);
+    while (GetMsg(&inf->timerPort)) { /* drain */ }
+    SendIO((struct IORequest *) timerIO);
 
     result = MutexAttemptWithSignal(mutex->mutex, sigMask);
 
-    // Abort timer if we got the lock
-    if (!(result & sigMask)) {
-        AbortIO((struct IORequest *) timedTimerIO);
-        WaitIO((struct IORequest *) timedTimerIO);
-    }
-
-    MutexRelease(timerMutex);
+    if (!CheckIO((struct IORequest *) timerIO))
+        AbortIO((struct IORequest *) timerIO);
+    WaitIO((struct IORequest *) timerIO);
+    /* A later WaitIO() returns at once (see CondWaitCleanupHandler()) */
+    timerIO->Request.io_Flags |= IOF_QUICK;
 
     if (result & sigMask) {
         result = ETIMEDOUT;
