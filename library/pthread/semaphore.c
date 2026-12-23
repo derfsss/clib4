@@ -298,6 +298,22 @@ sem_trywait(sem_t *sem) {
     return 0;
 }
 
+/* A thread cancelled while it waits leaves sem_timedwait() with the
+ * semaphore's lock, which the condition wait takes again, unless the program
+ * is ending: let it go, or nobody can use the semaphore any more. */
+static void
+cancel_wait(void *arg) {
+    sem_t *sem = (sem_t *) arg;
+
+    sem->waiters_count--;
+    if (MutexIsMine(&sem->lock)) {
+        /* The post that woke this thread is for another one now */
+        if (sem->value > 0 && sem->waiters_count > 0)
+            pthread_cond_signal(&sem->count_nonzero);
+        pthread_mutex_unlock(&sem->lock);
+    }
+}
+
 /*
  * POSIX: a signal handler that runs while sem_wait() or sem_timedwait()
  * waits ends the wait with EINTR, unless the semaphore can be taken by
@@ -336,8 +352,10 @@ sem_timedwait(sem_t *sem, const struct timespec *abstime) {
     while (sem->value == 0 && result == 0) {
         ULONG woken = 0;
 
+        __pthread_cleanup_push_library(cancel_wait, sem);
         result = _pthread_cond_timedwait_wake(&sem->count_nonzero, &sem->lock, COND_OWN_CLOCK, abstime, FALSE,
                                               wake, &woken);
+        pthread_cleanup_pop(0);
         if ((woken & __SIGNAL_WAKE) != 0)
             took_wake = TRUE;
         if (result != 0 || sem->value != 0 || woken == 0)
