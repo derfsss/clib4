@@ -369,6 +369,16 @@ _pthread_cond_timedwait_wake(pthread_cond_t *cond, pthread_mutex_t *mutex, clock
     task = FindTask(NULL);
     inf = GetCurrentThreadInfo();
 
+    /* A cancel may be pending from a time when cancellation was disabled, its
+     * signal long taken: act on it here, with the mutex held, as for one that
+     * arrives during the wait. Not held when the process is ending (see
+     * CondWaitCleanupHandler()). */
+    if (inf != NULL && inf->canceled && inf->cancelstate == PTHREAD_CANCEL_ENABLE) {
+        if (exit_ends_threads)
+            pthread_mutex_unlock(mutex);
+        pthread_testcancel();
+    }
+
     /* Include the thread's dedicated cancel signal in the wait mask.
      * pthread_cancel() signals that mask to wake the target, but without
      * it here a thread parked in a condition wait (or in sem_wait, which

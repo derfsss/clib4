@@ -45,8 +45,10 @@ pthread_testcancel(void) {
 	if (inf == NULL)
 		return;
 
-    if (inf && inf->canceled && (inf->cancelstate == PTHREAD_CANCEL_ENABLE))
-        pthread_exit(PTHREAD_CANCELED);
-
+    /* pthread_cancel() sets the flag, then the signal: cleared before the flag
+     * is read, the signal of a cancel that arrives now is not lost. */
     SetSignal(0, inf->cancel_signal_mask);
+
+    if (inf->canceled && inf->cancelstate == PTHREAD_CANCEL_ENABLE)
+        pthread_exit(PTHREAD_CANCELED);
 }
