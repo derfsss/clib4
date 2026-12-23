@@ -37,6 +37,30 @@
 #include "common.h"
 #include "pthread.h"
 
+/* A thread cancelled in one of the waits below leaves with the barrier's
+ * lock, which the condition wait takes again, unless the program is ending:
+ * let it go, for the threads still using the barrier. */
+static void
+cancel_leaving(void *arg) {
+    pthread_barrier_t *barrier = (pthread_barrier_t *) arg;
+
+    if (MutexIsMine(&barrier->lock))
+        pthread_mutex_unlock(&barrier->lock);
+}
+
+/* As above, for a thread already counted in total_height */
+static void
+cancel_entered(void *arg) {
+    pthread_barrier_t *barrier = (pthread_barrier_t *) arg;
+
+    if (MutexIsMine(&barrier->lock)) {
+        barrier->total_height--;
+        if (barrier->total_height == PTHREAD_BARRIER_FLAG)
+            pthread_cond_broadcast(&barrier->breeched);
+        pthread_mutex_unlock(&barrier->lock);
+    }
+}
+
 int
 pthread_barrier_wait(pthread_barrier_t *barrier) {
     if (barrier == NULL)
@@ -45,8 +69,10 @@ pthread_barrier_wait(pthread_barrier_t *barrier) {
     pthread_mutex_lock(&barrier->lock);
 
     // wait until everyone exits the barrier
+    __pthread_cleanup_push_library(cancel_leaving, barrier);
     while (barrier->total_height > PTHREAD_BARRIER_FLAG)
         pthread_cond_wait(&barrier->breeched, &barrier->lock);
+    pthread_cleanup_pop(0);
 
     // are we the first to enter?
     if (barrier->total_height == PTHREAD_BARRIER_FLAG) barrier->total_height = 0;
@@ -62,8 +88,10 @@ pthread_barrier_wait(pthread_barrier_t *barrier) {
         return PTHREAD_BARRIER_SERIAL_THREAD;
     } else {
         // wait until enough threads enter the barrier
+        __pthread_cleanup_push_library(cancel_entered, barrier);
         while (barrier->total_height < PTHREAD_BARRIER_FLAG)
             pthread_cond_wait(&barrier->breeched, &barrier->lock);
+        pthread_cleanup_pop(0);
 
         barrier->total_height--;
 
