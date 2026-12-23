@@ -52,7 +52,8 @@ pthread_detach(pthread_t thread) {
      * write to inf->detached. */
     MutexObtain(thread_sem);
 
-    if (inf->task == NULL || inf->status == THREAD_STATE_IDLE) {
+    if (inf->status == THREAD_STATE_IDLE ||
+        (inf->task == NULL && inf->status != THREAD_STATE_DESTRUCT)) {
         MutexRelease(thread_sem);
         return ESRCH;
     }
@@ -63,6 +64,22 @@ pthread_detach(pthread_t thread) {
     }
 
     inf->detached = TRUE;
+
+    /* The thread has ended and waits to be joined: nobody will, so its slot
+     * is freed here, unless a joiner is on its way out of pthread_join() and
+     * frees it. */
+    if (inf->status == THREAD_STATE_DESTRUCT) {
+        struct Node *node;
+
+        for (node = (struct Node *) join_list.mlh_Head; node->ln_Succ != NULL; node = node->ln_Succ) {
+            ThreadInfo *joiner = (ThreadInfo *) ((char *) node - offsetof(ThreadInfo, join_node));
+
+            if (joiner->join_thread_id == thread)
+                break;
+        }
+        if (node->ln_Succ == NULL)
+            _pthread_clear_threadinfo(inf);
+    }
 
     MutexRelease(thread_sem);
 
