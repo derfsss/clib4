@@ -312,9 +312,21 @@ _pthread_clear_threadinfo(ThreadInfo *inf) {
 
 int
 _pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *mutex, const struct timespec *abstime, BOOL relative) {
+    return _pthread_cond_timedwait_wake(cond, mutex, abstime, relative, SIGBREAKF_CTRL_C, NULL);
+}
+
+/* The condition wait, also woken by the signal bits in wake, which
+ * _pthread_cond_timedwait() gives as SIGBREAKF_CTRL_C. *woken, if given,
+ * gets the ones of those that ended the wait (0 for one that did not wait).
+ * The return value is the same as _pthread_cond_timedwait()'s: a wake by
+ * one of these bits is a spurious wake-up (0), never EINTR. sem_timedwait()
+ * uses it to see a signal. */
+int
+_pthread_cond_timedwait_wake(pthread_cond_t *cond, pthread_mutex_t *mutex, const struct timespec *abstime, BOOL relative,
+                             ULONG wake, ULONG *woken) {
     CondWaiter waiter;
     BYTE signal;
-    ULONG sigs = SIGBREAKF_CTRL_C;
+    ULONG sigs = wake;
     struct Task *task;
     ThreadInfo *inf;
     clock_t clock_type = CLOCK_REALTIME;
@@ -326,6 +338,9 @@ _pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *mutex, const stru
     BOOL useTimerDevice = FALSE;
     struct timespec deadline = { 0, 0 };
     BOOL timedOutByPoll = FALSE;
+
+    if (woken != NULL)
+        *woken = 0;
 
     if (cond == NULL || mutex == NULL) {
         return EINVAL;
@@ -487,6 +502,9 @@ _pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *mutex, const stru
     }
 
     pthread_cleanup_pop(0); // don't execute — we handle cleanup below
+
+    if (woken != NULL)
+        *woken = sigs & wake;
 
     pthread_mutex_lock(mutex);
     mutex->incond--;

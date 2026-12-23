@@ -298,8 +298,30 @@ sem_trywait(sem_t *sem) {
     return 0;
 }
 
+/*
+ * POSIX: a signal handler that runs while sem_wait() or sem_timedwait()
+ * waits ends the wait with EINTR, unless the semaphore can be taken by
+ * then. The condition wait never returns EINTR, so it is also woken by the
+ * bits a signal rings: ^C, a signal from kill() (main process) and the wake
+ * a handler that ran on another task sends the main process (a SIGALRM
+ * handler runs on the timer process). The handler then runs here, with the
+ * semaphore's lock released, since it may call sem_post(). Whether one ran
+ * is told by __signals_interrupting, which counts the handlers without
+ * SA_RESTART: with SA_RESTART the wait goes on, as on Linux.
+ *
+ * A ^C to a thread other than the main one is passed on to the main
+ * process, and the thread waits on. A ^C that SIGINT's action leaves set
+ * (SIG_IGN), for the program to see, does not end the wait, which no
+ * longer waits on it. A signal sent to a waiting thread with
+ * pthread_kill() does not end the wait.
+ */
 int
 sem_timedwait(sem_t *sem, const struct timespec *abstime) {
+    struct _clib4 *__clib4 = __CLIB4;
+    BOOL main_task = ((struct Task *) __clib4->self == FindTask(NULL));
+    ULONG wake = SIGBREAKF_CTRL_C | (main_task ? (__SIGNAL_WAKE | __clib4->__kill_wake_signal) : 0);
+    uint32_t interrupting = __clib4->__signals_interrupting;
+    BOOL took_wake = FALSE;
     int result = 0;
 
     if (sem == NULL) {
@@ -311,10 +333,36 @@ sem_timedwait(sem_t *sem, const struct timespec *abstime) {
 
     sem->waiters_count++;
 
-    while (sem->value == 0 && result == 0)
-        result = pthread_cond_timedwait(&sem->count_nonzero, &sem->lock, abstime);
+    while (sem->value == 0 && result == 0) {
+        ULONG woken = 0;
+
+        result = _pthread_cond_timedwait_wake(&sem->count_nonzero, &sem->lock, abstime, FALSE, wake, &woken);
+        if ((woken & __SIGNAL_WAKE) != 0)
+            took_wake = TRUE;
+        if (result != 0 || sem->value != 0 || woken == 0)
+            continue;
+
+        /* Woken by a signal: let its handler run, without the lock */
+        pthread_mutex_unlock(&sem->lock);
+        __check_abort_f(__clib4);
+        pthread_mutex_lock(&sem->lock);
+
+        /* The break is set again: SIGINT is ignored, and the break left for
+           the program. Waiting on it would wake this wait at once, again
+           and again. */
+        if ((woken & SIGBREAKF_CTRL_C) != 0 && (SetSignal(0, 0) & SIGBREAKF_CTRL_C) != 0)
+            wake &= ~SIGBREAKF_CTRL_C;
+
+        if (sem->value == 0 && __clib4->__signals_interrupting != interrupting)
+            result = EINTR;
+    }
 
     sem->waiters_count--;
+
+    /* Leave a wake raise() sent the main process for its next blocking
+       socket call (__signal_wake_pending) as it was */
+    if (took_wake && __clib4->__signal_wake_pending)
+        SetSignal(__SIGNAL_WAKE, __SIGNAL_WAKE);
 
     if (result != 0) {
         pthread_mutex_unlock(&sem->lock);
