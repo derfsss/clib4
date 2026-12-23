@@ -91,6 +91,15 @@ _exit(int return_code) {
         SHOWMSG("IN MAIN TASK");
         __clib4->__exit_value = return_code;
 
+        /* The process ends with return_code: no ^C acts on it from here
+           on. An exit() or _exit() on another thread wakes this process with
+           a ^C, and a wait that took the break may have sent it again; the
+           flush below passes __check_abort_f(), where that break would run
+           SIGINT's default action, end the process with EXIT_FAILURE and run
+           the atexit() functions after all. */
+        __clib4->__check_abort_enabled = FALSE;
+        SetSignal(0, SIGBREAKF_CTRL_C);
+
         /* Dump all currently unwritten data, especially to the console. */
         __flush_all_files(__clib4, -1);
 
