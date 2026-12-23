@@ -1697,6 +1697,16 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
         }
     }
 
+    /* A signal was caught while the call ran: POSIX select() fails with
+       EINTR when a signal interrupts it, also when its handler made a
+       descriptor ready, as a handler that writes a byte to a pipe the call
+       watches does (CPython's signal.set_wakeup_fd()). The handler runs on
+       another task here, and the call could otherwise see the byte first. */
+    if (result > 0 && __clib4->__signals_caught != signals_caught) {
+        __set_errno_r(__clib4, EINTR);
+        result = -1;
+    }
+
     /* The descriptor sets remain unchanged in
      * case of error.
      */

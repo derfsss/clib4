@@ -157,9 +157,13 @@ __raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled) {
                     /* Read before the call: SA_RESETHAND clears the action */
                     BOOL restart = (__clib4->action_array[sig].sa_flags & SA_RESTART) != 0;
 
+                    /* Counted before the handler runs: a wait on another
+                       task that sees what the handler did (a byte it wrote
+                       to a pipe that select() watches) also sees that a
+                       signal was caught, and ends with EINTR. */
+                    __atomic_fetch_add(&__clib4->__signals_caught, 1, __ATOMIC_SEQ_CST);
                     SHOWMSG("Calling the handler");
                     (*handler)(sig);
-                    __clib4->__signals_caught++;
                     if (!restart)
                         __clib4->__signals_interrupting++;
 
