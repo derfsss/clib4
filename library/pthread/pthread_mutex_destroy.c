@@ -39,8 +39,12 @@
 
 int
 pthread_mutex_destroy(pthread_mutex_t *mutex) {
-    if (mutex == NULL || mutex->mutex == NULL)
+    if (mutex == NULL)
         return EINVAL;
+
+    /* A statically initialised mutex that was never used has no exec mutex yet */
+    if (mutex->mutex == NULL)
+        return 0;
 
     if (!MutexAttempt(mutex->mutex))
         return EBUSY;
