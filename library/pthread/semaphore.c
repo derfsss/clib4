@@ -327,17 +327,20 @@ cancel_wait(void *arg) {
  *
  * A ^C to a thread other than the main one is passed on to the main
  * process, and the thread waits on. A ^C that SIGINT's action leaves set
- * (SIG_IGN), for the program to see, does not end the wait, which no
- * longer waits on it. A signal sent to a waiting thread with
- * pthread_kill() does not end the wait.
+ * (SIG_IGN), for the program to see, does not end the wait: it is put aside
+ * and set again when the wait returns. The wait still wakes on a new break,
+ * since exit() or _exit() on another thread wakes the main thread with one,
+ * and the condition wait then ends the process. A signal sent to a waiting
+ * thread with pthread_kill() does not end the wait.
  */
 int
 sem_timedwait(sem_t *sem, const struct timespec *abstime) {
     struct _clib4 *__clib4 = __CLIB4;
     BOOL main_task = ((struct Task *) __clib4->self == FindTask(NULL));
-    ULONG wake = SIGBREAKF_CTRL_C | (main_task ? (__SIGNAL_WAKE | __clib4->__kill_wake_signal) : 0);
+    ULONG const wake = SIGBREAKF_CTRL_C | (main_task ? (__SIGNAL_WAKE | __clib4->__kill_wake_signal) : 0);
     uint32_t interrupting = __clib4->__signals_interrupting;
     BOOL took_wake = FALSE;
+    BOOL break_held = FALSE;
     int result = 0;
 
     if (sem == NULL) {
@@ -367,16 +370,24 @@ sem_timedwait(sem_t *sem, const struct timespec *abstime) {
         pthread_mutex_lock(&sem->lock);
 
         /* The break is set again: SIGINT is ignored, and the break left for
-           the program. Waiting on it would wake this wait at once, again
-           and again. */
-        if ((woken & SIGBREAKF_CTRL_C) != 0 && (SetSignal(0, 0) & SIGBREAKF_CTRL_C) != 0)
-            wake &= ~SIGBREAKF_CTRL_C;
+           the program. Left set, it would wake this wait at once, again and
+           again. One that asks the main thread to exit is not taken: the
+           request is made before the break is sent. */
+        if ((woken & SIGBREAKF_CTRL_C) != 0 && (SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C) != 0) {
+            if (main_task && __clib4->__exit_requested)
+                Signal(FindTask(NULL), SIGBREAKF_CTRL_C);
+            else
+                break_held = TRUE;
+        }
 
         if (sem->value == 0 && __clib4->__signals_interrupting != interrupting)
             result = EINTR;
     }
 
     sem->waiters_count--;
+
+    if (break_held)
+        SetSignal(SIGBREAKF_CTRL_C, SIGBREAKF_CTRL_C);
 
     /* Leave a wake raise() sent the main process for its next blocking
        socket call (__signal_wake_pending) as it was */
