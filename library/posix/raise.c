@@ -84,8 +84,14 @@ __raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled) {
             /* Block delivery of this signal to prevent recursion. */
             SHOWMSG("Blocking signal if it isn't a kill signal");
             /* Atomic: a SIGALRM handler runs on the timer process, maybe
-               on another core, while this one raises another signal */
-            if (sig != SIGINT && sig != SIGTERM && sig != SIGKILL)
+               on another core, while this one raises another signal. Not
+               for a handler installed by sigaction() with SA_NODEFER: POSIX
+               does not block its signal while it runs, so that it can raise
+               it again and have it delivered at once, nested (CPython's
+               faulthandler chains to the previous handler so). */
+            if (sig != SIGINT && sig != SIGTERM && sig != SIGKILL &&
+                !(__clib4->action_array[sig].sa_handler != NULL &&
+                  (__clib4->action_array[sig].sa_flags & SA_NODEFER) != 0))
                 __atomic_fetch_or(&__clib4->local_signals_blocked, sigmask(sig), __ATOMIC_SEQ_CST);
 
             /* The default behaviour is to drop into abort(), or do something very much like it. */
