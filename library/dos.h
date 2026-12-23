@@ -796,8 +796,11 @@ struct _clib4 {
     /* How many files, locks and scans of this program are in the ARiAOS4
      * kernel's ledger now (shared_library/reap.c). Used by ARiAOS4 builds
      * only, but present in every build, so that struct _clib4 has the same
-     * layout everywhere. Kept last so that no existing field changes offset. */
+     * layout everywhere. */
     volatile uint32 __reap_tracked;
+    /* The task priority at this program's start, put back when it ends. Kept
+     * last so that no existing field changes offset. */
+    int32 __old_priority;
 
     /* Count the signals delivered to a handler of this program: all of
      * them (select() and poll() fail with EINTR after any), and those whose
@@ -842,9 +845,6 @@ struct _clib4 {
      * until initstate() or setstate() selects a table of the caller's. */
     uint32_t __random_state[32];
 
-    /* The task priority before libOpen() applied __priority, put back by
-     * libClose(). Only valid if __priority is in the range -128..127. */
-    int __old_priority;
 
     /* Set by libpthread while the exit ends the program's other threads
      * (__pthread_exit_func), NULL otherwise. A thread other than the main

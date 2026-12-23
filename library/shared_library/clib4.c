@@ -830,6 +830,7 @@ struct Clib4Library *libOpen(struct LibraryManagerInterface *Self, uint32 versio
 
             /* The following code will be executed if the program is to keep
                running in the shell or was launched from Workbench. */
+            __clib4->__old_priority = me->pr_Task.tc_Node.ln_Pri;
 
             /* Change the task priority, if requested. libClose() restores it. */
             if (-128 <= __clib4->__priority && __clib4->__priority <= 127)
@@ -992,8 +993,27 @@ BPTR libClose(struct LibraryManagerInterface *Self) {
         struct Process *me = (struct Process *) IExec->FindTask(NULL);
         void *item;
 
-        struct _clib4 * __clib4 = (struct _clib4 *) me->pr_UID;
-        
+        struct _clib4 * __clib4 = NULL;
+
+        if (me->pr_Task.tc_Node.ln_Type == NT_PROCESS)
+            __clib4 = (struct _clib4 *) me->pr_UID;
+
+        /*
+         * Closed by a task that has no context of its own to end: it never
+         * opened the library (a library that opened clib4.library in its init,
+         * on the loader's process, may be expunged by another one), or pr_UID
+         * is only its parent's, whose last reference is not the child's to
+         * give up. The context belongs to the process that opened it and only
+         * that process can end it, so nothing is torn down here and the
+         * reference stays counted: with it gone the library could be expunged
+         * while that process still has its context.
+         */
+        if (__clib4 == NULL || !__clib4->__fully_initialized ||
+            (__clib4->self != me && __clib4->__lib_open_count <= 1)) {
+            D(bug("(libClose) Closed by a task that did not open it, reference kept\n"));
+            return 0;
+        }
+
         struct Task *t = IExec->FindTask(NULL);
         D(("[__getclib4 :] ln_Type == %ld, pr_UID == %ld\n", t->tc_Node.ln_Type, ((struct Process *)t)->pr_UID));
 
@@ -1061,9 +1081,8 @@ BPTR libClose(struct LibraryManagerInterface *Self) {
 #endif
 
         /* Now safe to restore task priority and deallocate resources */
-        /* Restore the task priority, if libOpen() changed it. */
-        if (-128 <= __clib4->__priority && __clib4->__priority <= 127)
-            IExec->SetTaskPri((struct Task *) me, __clib4->__old_priority);
+        /* Restore the task priority. */
+        IExec->SetTaskPri((struct Task *) me, __clib4->__old_priority);
 
         /* Free environment memory */
         if (__clib4->__environment_allocated) {
