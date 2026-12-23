@@ -50,7 +50,15 @@ pthread_setschedparam(pthread_t thread, int policy, const struct sched_param *pa
     if (inf == NULL)
         return ESRCH;
 
+    /* No task: an unused ID, or a thread that has ended. thread_sem keeps the
+     * thread from ending in between. */
+    MutexObtain(thread_sem);
+    if (inf->task == NULL) {
+        MutexRelease(thread_sem);
+        return ESRCH;
+    }
     SetTaskPri((struct Task *) inf->task, param->sched_priority);
+    MutexRelease(thread_sem);
 
     return 0;
 }

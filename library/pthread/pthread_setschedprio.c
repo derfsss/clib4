@@ -49,7 +49,15 @@ pthread_setschedprio(pthread_t thread, int prio) {
     if (inf == NULL)
         return ESRCH;
 
+    /* No task: an unused ID, or a thread that has ended. thread_sem keeps the
+     * thread from ending in between. */
+    MutexObtain(thread_sem);
+    if (inf->task == NULL) {
+        MutexRelease(thread_sem);
+        return ESRCH;
+    }
     SetTaskPri((struct Task *) inf->task, prio);
+    MutexRelease(thread_sem);
 
     return 0;
 }

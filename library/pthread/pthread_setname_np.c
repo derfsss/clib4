@@ -59,8 +59,10 @@ pthread_setname_np(pthread_t thread, const char *name) {
      * to the program's process and is left alone. */
     strncpy(inf->name, name, NAMELEN);
 
-    if (inf->parent != NULL)
+    MutexObtain(thread_sem);
+    if (inf->parent != NULL && inf->task != NULL)
         strncpy(GetNodeName(inf->task), name, NAMELEN);
+    MutexRelease(thread_sem);
 
     return 0;
 }
