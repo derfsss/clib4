@@ -48,6 +48,10 @@ pthread_rwlock_tryrdlock(pthread_rwlock_t *lock) {
     if (SemaphoreIsInvalid(lock->semaphore))
         _pthread_rwlock_lazy_init(lock);
 
+    /* An exec semaphore nests for its owner; a write lock does not */
+    if (SemaphoreIsMine(lock->semaphore))
+        return EBUSY;
+
     ret = AttemptSemaphoreShared(lock->semaphore);
 
     return (ret == TRUE) ? 0 : EBUSY;

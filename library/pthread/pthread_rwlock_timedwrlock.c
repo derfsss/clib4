@@ -54,6 +54,8 @@ pthread_rwlock_timedwrlock(pthread_rwlock_t *lock, const struct timespec *abstim
     result = pthread_rwlock_trywrlock(lock);
     if (result != EBUSY)
         return result;
+    if (SemaphoreIsMine(lock->semaphore))
+        return EDEADLK;
 
     return _pthread_obtain_sema_timed((struct SignalSemaphore *)lock->semaphore, abstime, SM_EXCLUSIVE);
 }
