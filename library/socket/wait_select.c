@@ -6,9 +6,10 @@
 #include "socket_headers.h"
 #endif /* _SOCKET_HEADERS_H */
 
+/* waitselect() for sets of any size: each must hold num_fds descriptors. */
 int
-waitselect(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, struct timeval *timeout,
-           unsigned long *signal_mask) {
+__waitselect(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, struct timeval *timeout,
+             unsigned long *signal_mask) {
     struct timeval other_timeout;
     int result;
 
@@ -27,4 +28,19 @@ waitselect(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds,
     result = __select(num_fds, read_fds, write_fds, except_fds, timeout, signal_mask);
 
     return (result);
+}
+
+int
+waitselect(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, struct timeval *timeout,
+           unsigned long *signal_mask) {
+    /* An fd_set holds FD_SETSIZE descriptors. */
+    if (num_fds > FD_SETSIZE) {
+        if (signal_mask != NULL)
+            (*signal_mask) = 0;
+
+        __set_errno(EINVAL);
+        return -1;
+    }
+
+    return __waitselect(num_fds, read_fds, write_fds, except_fds, timeout, signal_mask);
 }

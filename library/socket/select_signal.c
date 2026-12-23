@@ -421,14 +421,15 @@ remap_descriptor_sets(
 }
 
 /* Check select()'s arguments as POSIX requires: EINVAL for an nfds below 0
-   or above FD_SETSIZE and for a timeout that is negative or has more than
-   999999 microseconds, EBADF for a descriptor in any of the sets that is
-   not open. Returns 0, or -1 with errno set. */
+   and for a timeout that is negative or has more than 999999 microseconds,
+   EBADF for a descriptor in any of the sets that is not open. Returns 0, or
+   -1 with errno set. An nfds above FD_SETSIZE is for the callers to refuse:
+   poll() uses larger sets. */
 static int
 check_select_arguments(struct _clib4 *__clib4, int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, const struct timeval *timeout) {
     int which_fd;
 
-    if (num_fds < 0 || num_fds > FD_SETSIZE) {
+    if (num_fds < 0) {
         __set_errno_r(__clib4, EINVAL);
         return -1;
     }
