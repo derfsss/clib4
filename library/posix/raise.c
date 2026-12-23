@@ -16,6 +16,29 @@
 
 #include "pthread/common.h"
 
+/* Whether the default action of sig ends the program. POSIX <signal.h>:
+ * every signal ends it (T, A), except those ignored by default (SIGCHLD,
+ * SIGURG, SIGWINCH, SIGCONT; SIGIO too, as on the BSDs, whose numbering
+ * this follows) and the stop signals, which AmigaOS cannot stop a program
+ * for. SIGINT, SIGTERM, SIGKILL and SIGALRM have their own paths. */
+static BOOL
+default_action_ends(int sig) {
+    switch (sig) {
+        case SIGCHLD:
+        case SIGURG:
+        case SIGWINCH:
+        case SIGCONT:
+        case SIGIO:
+        case SIGSTOP:
+        case SIGTSTP:
+        case SIGTTIN:
+        case SIGTTOU:
+            return FALSE;
+        default:
+            return TRUE;
+    }
+}
+
 int
 raise(int sig) {
     return __raise_r(__CLIB4, sig, TRUE, NULL);
@@ -96,13 +119,20 @@ __raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled) {
                     __abort();
                 }
                 /* If we have a SIGALRM without associated handler send the _interrupting_alarm_signal */
-                if (sig == SIGALRM) {
+                else if (sig == SIGALRM) {
                     /* SIGALRM is not blocked here: that would keep every later
                        alarm() and setitimer() from reaching the program.
                        Since we got a signal we interrrupt every sleep function like nanosleep.
                        The fallback context has no task and no alarm signal. */
                     if (__clib4->self != NULL && __clib4->_interrupting_alarm_signal != 0)
                         Signal((struct Task *) __clib4->self, __clib4->_interrupting_alarm_signal);
+                }
+                /* The program ends abnormally, as abort() ends it: no atexit()
+                   function runs. A handler that put back SIG_DFL and raised the
+                   signal again (as CPython's faulthandler does) ends it here. */
+                else if (default_action_ends(sig)) {
+                    killitimer();
+                    __abort();
                 }
             }
             else if (handler == SIG_ERR) {
@@ -144,6 +174,15 @@ __raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled) {
             /* Unblock signal delivery again. */
             SHOWMSG("Unblocking signal");
             __atomic_fetch_and(&__clib4->local_signals_blocked, ~sigmask(sig), __ATOMIC_SEQ_CST);
+
+            /* The handler raised the signal again while it was blocked, so
+               it was left pending: POSIX delivers it now that the handler has
+               returned and it is unblocked. A handler that puts back SIG_DFL
+               and raises its signal (CPython's faulthandler) ends the program
+               here. */
+            if (FLAG_IS_CLEAR(*__current_sigmask_f(__clib4), sigmask(sig)) &&
+                (__atomic_fetch_and(&__clib4->local_raised_signals_blocked, ~sigmask(sig), __ATOMIC_SEQ_CST) & sigmask(sig)) != 0)
+                __raise_r(__clib4, sig, wake_main, NULL);
         }
         else {
             if (sig == SIGINT || sig == SIGTERM || sig == SIGKILL) {
