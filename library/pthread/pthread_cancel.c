@@ -58,9 +58,10 @@ pthread_cancel(pthread_t thread) {
         return ESRCH;
     }
 
+    /* Already cancelled: nothing to do, and no error */
     if (inf->canceled == TRUE) {
         MutexRelease(thread_sem);
-        return ESRCH;
+        return 0;
     }
 
     inf->canceled = TRUE;
