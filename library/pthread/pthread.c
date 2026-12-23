@@ -225,8 +225,13 @@ static void CondWaitCleanupHandler(void *arg) {
         ctx->timerio->io_Flags |= IOF_QUICK;
     }
 
-    /* POSIX: mutex must be re-acquired when cancelled during cond_wait */
-    pthread_mutex_lock(ctx->mutex);
+    /* POSIX: mutex must be re-acquired when cancelled during cond_wait.
+       Not when the process is ending: the thread ends with it, and with no
+       cleanup handler of the program left to run (__pthread_ended_by_exit())
+       nothing would let the mutex go again, so every other thread waiting
+       on the same mutex, and the exit with them, would wait for ever. */
+    if (!exit_ends_threads)
+        pthread_mutex_lock(ctx->mutex);
     ctx->mutex->incond--;
 }
 
@@ -500,6 +505,12 @@ _pthread_cond_timedwait_wake(pthread_cond_t *cond, pthread_mutex_t *mutex, const
     } else {
         sigs = Wait(sigs);
     }
+
+    /* The process is ending and this thread was cancelled with it: end
+       here, through the cleanup handler above, which does not take the
+       mutex again (see there). */
+    if (exit_ends_threads && (sigs & (SIGBREAKF_CTRL_C | (inf != NULL ? inf->cancel_signal_mask : 0))))
+        pthread_testcancel();
 
     pthread_cleanup_pop(0); // don't execute — we handle cleanup below
 
