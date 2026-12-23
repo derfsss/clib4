@@ -521,6 +521,20 @@ _pthread_cond_timedwait_wake(pthread_cond_t *cond, pthread_mutex_t *mutex, const
     if (waiter.sigbit != SIGB_COND_FALLBACK)
         FreeSignal(waiter.sigbit);
 
+    /* Another thread ended the process (exit(), _exit() or abort() on a
+       pthread, dos.h __exit_requested) and woke the main thread with this
+       break: the main thread stops waiting and leaves through its own exit
+       path, as pthread_join() does. Posting the break again and returning
+       would only have it wake every later wait at once, until a timeout or
+       the end of main() let it reach the request. The mutex is let go first,
+       so that the exit path's join of the threads does not wait on it. */
+    if ((sigs & SIGBREAKF_CTRL_C) && __CLIB4->__exit_requested &&
+        (struct Task *) __CLIB4->self == task) {
+        __CLIB4->__exit_requested = FALSE;
+        pthread_mutex_unlock(mutex);
+        _exit(__CLIB4->__exit_value);
+    }
+
     if (abstime) {
         BOOL timedOut = timedOutByPoll;
 
