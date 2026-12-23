@@ -374,6 +374,13 @@ sem_timedwait(sem_t *sem, const struct timespec *abstime) {
 
     pthread_mutex_unlock(&sem->lock);
 
+    /* A signal another thread sent with kill() before it posted is pending
+       on the main thread (kill.c) and has woken it, but the post can end
+       the wait first. POSIX has the signal pending by then, so its handler
+       runs before the wait returns, and not at some later call. */
+    if (main_task && __clib4->__kill_pending != 0)
+        __check_abort_f(__clib4);
+
     return 0;
 }
 
