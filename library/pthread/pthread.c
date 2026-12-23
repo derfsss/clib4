@@ -312,6 +312,9 @@ _pthread_clear_threadinfo(ThreadInfo *inf) {
     NewMinList(&inf->cleanup);
     inf->status = THREAD_STATE_IDLE;
     inf->can_exit = 0;
+    /* No signal allocated: 0 is a bit of its own, which exec reserves */
+    inf->cancel_signal = -1;
+    inf->join_signal = -1;
     D(("_pthread_clear_threadinfo: EXIT\n"));
 }
 

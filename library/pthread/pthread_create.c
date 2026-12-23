@@ -199,16 +199,15 @@ ThreadBody(ThreadInfo *inf) {
         D(("StarterFunc: %s allocated cancel signal %d mask 0x%lx\n", inf->name, inf->cancel_signal, (unsigned long)inf->cancel_signal_mask));
     }
 
-    if (!inf->detached) {
-        /* Allocate join signal (only needed for joinable threads) */
-        inf->join_signal = AllocSignal(-1);
-        if (inf->join_signal == -1) {
-            inf->join_signal_mask = SIGF_PARENT;
-            D(("StarterFunc: %s AllocSignal join failed, fallback SIGF_PARENT\n", inf->name));
-        } else {
-            inf->join_signal_mask = 1L << inf->join_signal;
-            D(("StarterFunc: %s allocated join signal %d mask 0x%lx\n", inf->name, inf->join_signal, (unsigned long)inf->join_signal_mask));
-        }
+    /* The join signal wakes this thread when a thread it joins ends, so a
+     * detached thread needs one too. */
+    inf->join_signal = AllocSignal(-1);
+    if (inf->join_signal == -1) {
+        inf->join_signal_mask = SIGF_PARENT;
+        D(("StarterFunc: %s AllocSignal join failed, fallback SIGF_PARENT\n", inf->name));
+    } else {
+        inf->join_signal_mask = 1L << inf->join_signal;
+        D(("StarterFunc: %s allocated join signal %d mask 0x%lx\n", inf->name, inf->join_signal, (unsigned long)inf->join_signal_mask));
     }
 
     D(("StarterFunc: thread %s about to call start function\n", inf->name));
@@ -537,10 +536,6 @@ pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(voi
     inf->detached = inf->attr.detachstate == PTHREAD_CREATE_DETACHED;
     inf->timerOpen = FALSE;
     
-    /* Signals allocated lazily in StarterFunc (thread context) */
-    inf->cancel_signal = -1;
-    inf->cancel_signal_mask = 0;
-
     msgPort = AllocSysObject(ASOT_PORT, NULL);
     if (msgPort == 0) {
         SHOWMSG("Cannot allocate message port\n");
