@@ -525,6 +525,10 @@ pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(voi
         inf->attr = *attr;
     else
         pthread_attr_init(&inf->attr);
+    /* POSIX: with PTHREAD_INHERIT_SCHED, the default, the priority is the
+     * creating thread's now, and the one in the attributes is ignored. */
+    if (inf->attr.inheritsched == PTHREAD_INHERIT_SCHED)
+        inf->attr.param.sched_priority = thisTask->tc_Node.ln_Pri;
     /* The new thread starts with its creator's signal mask (POSIX). */
     sigprocmask(SIG_BLOCK, NULL, &inf->sigmask);
     NewMinList(&inf->cleanup);
