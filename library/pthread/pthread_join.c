@@ -73,6 +73,7 @@ pthread_join(pthread_t thread, void **value_ptr) {
 
     /* Thread still running - register as joiner */
     /* Only if we are a pthread thread (me != NULL) */
+    int status = (me != NULL) ? me->status : THREAD_STATE_IDLE;
     if (me) {
         /* Add self to joiners list */
         me->status = THREAD_STATE_JOINING;
@@ -112,6 +113,17 @@ pthread_join(pthread_t thread, void **value_ptr) {
             if (inf->status == THREAD_STATE_DESTRUCT || inf->status == THREAD_STATE_TERMINATED) {
                 break; /* Target confirmed done, we hold thread_sem for cleanup */
             }
+
+            /* Cancelled: off the list first, as this thread's slot, and the
+             * node in it, are cleared and used again once it has ended. The
+             * target stays joinable (POSIX). */
+            if (me->canceled && me->cancelstate == PTHREAD_CANCEL_ENABLE &&
+                status != THREAD_STATE_TERMINATING) {
+                Remove((struct Node *)&me->join_node);
+                me->status = status;
+                MutexRelease(thread_sem);
+                pthread_exit(PTHREAD_CANCELED);
+            }
             MutexRelease(thread_sem);
 
             /* Target still running - block until signaled */
@@ -130,7 +142,7 @@ pthread_join(pthread_t thread, void **value_ptr) {
                     __clib4->__exit_requested = FALSE;
                     MutexObtain(thread_sem);
                     Remove((struct Node *)&me->join_node);
-                    me->status = THREAD_STATE_RUNNING;
+                    me->status = status;
                     MutexRelease(thread_sem);
                     _exit(__clib4->__exit_value);
                 }
@@ -139,14 +151,11 @@ pthread_join(pthread_t thread, void **value_ptr) {
                 break_mask = 0;
                 break_held = TRUE;
             }
-
-            if (sigs & me->cancel_signal_mask)
-                pthread_testcancel();
         }
 
         /* We hold thread_sem and target is confirmed DESTRUCT/TERMINATED */
         Remove((struct Node *)&me->join_node);
-        me->status = THREAD_STATE_RUNNING;
+        me->status = status;
 
         if (value_ptr)
             *value_ptr = inf->ret;

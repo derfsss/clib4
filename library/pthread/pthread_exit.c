@@ -43,6 +43,10 @@ pthread_exit(void *value_ptr) {
 	CleanupHandler *handler;
     ThreadInfo *inf = GetThreadInfo(thread);
 	BOOL program_ending;
+	/* POSIX: a thread that ends is not cancelled again, so that its cleanup
+	 * handlers can wait. */
+	if (inf != NULL)
+		inf->cancelstate = PTHREAD_CANCEL_DISABLE;
 	if (inf == &threads[0]) {
 		/* POSIX: pthread_exit from the main thread should terminate the calling
 		 * thread while allowing other threads to continue running, then perform

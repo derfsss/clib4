@@ -858,6 +858,8 @@ void __pthread_exit_func(void) {
      * (__check_thread_end_f()) instead of returning into the program,
      * whatever the thread's cancel state, since the program is ending. */
     exit_ends_threads = TRUE;
+    /* The main thread is ending: a cancel does not stop it joining the others */
+    threads[0].cancelstate = PTHREAD_CANCEL_DISABLE;
     ends_threads = library_ends_threads();
     if (ends_threads)
         __CLIB4->__end_thread_at_exit = __pthread_end_thread_at_exit;
