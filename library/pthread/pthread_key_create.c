@@ -57,6 +57,11 @@ pthread_key_create(pthread_key_t *key, void (*destructor)(void *)) {
         return EAGAIN;
     }
 
+    /* The index may have been used by a deleted key, whose values are still
+     * there. POSIX: a new key has the value NULL in every thread. */
+    for (int t = 0; t < PTHREAD_THREADS_MAX; t++)
+        threads[t].tlsvalues[i] = NULL;
+
     tls = &tlskeys[i];
     tls->used = TRUE;
     tls->destructor = destructor;
