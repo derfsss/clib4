@@ -42,6 +42,7 @@ pthread_exit(void *value_ptr) {
     pthread_t thread = pthread_self();
 	CleanupHandler *handler;
     ThreadInfo *inf = GetThreadInfo(thread);
+	BOOL program_ending;
 	if (inf == &threads[0]) {
 		/* POSIX: pthread_exit from the main thread should terminate the calling
 		 * thread while allowing other threads to continue running, then perform
@@ -65,9 +66,14 @@ pthread_exit(void *value_ptr) {
 	inf->status = THREAD_STATE_TERMINATING;
 	inf->ret = value_ptr;
 
-	// execute the clean-up handlers
+	/* Execute the clean-up handlers. A thread that ends because the
+	 * program does (POSIX: the process ends with all its threads) runs
+	 * only the library's own, which undo the library's state, such as a
+	 * condition wait's entry, that other threads may still use while the
+	 * exit goes on; the program's are not run. */
+	program_ending = __pthread_ended_by_exit(inf);
 	while ((handler = (CleanupHandler *)RemTail((struct List *)&inf->cleanup))) {
-		if (handler->routine)
+		if (handler->routine && (handler->library || !program_ending))
 			handler->routine(handler->arg);
 		free(handler);
 	}

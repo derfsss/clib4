@@ -471,7 +471,7 @@ _pthread_cond_timedwait_wake(pthread_cond_t *cond, pthread_mutex_t *mutex, const
     cleanup_ctx.mutex = mutex;
     cleanup_ctx.waiter = &waiter;
     cleanup_ctx.timerio = useTimerDevice ? (struct IORequest *) timerIO : NULL;
-    pthread_cleanup_push(CondWaitCleanupHandler, &cleanup_ctx);
+    __pthread_cleanup_push_library(CondWaitCleanupHandler, &cleanup_ctx);
 
     if (abstime && !useTimerDevice) {
         /* No timer request to signal us, so watch the deadline directly.
@@ -650,7 +650,17 @@ static void __pthread_exit_from_exit(void) {
     if (inf == NULL || inf == &threads[0] ||
         inf->status == THREAD_STATE_TERMINATING || inf->status == THREAD_STATE_DESTRUCT)
         return;
+    inf->called_exit = TRUE;
     pthread_exit(NULL);
+}
+
+/* Whether the thread ends because the program does: the exit ends the
+ * program's threads (__pthread_exit_func()), or the thread called exit() or
+ * _exit() itself. POSIX: the process ends with all its threads, without
+ * running their cancellation cleanup handlers. */
+BOOL
+__pthread_ended_by_exit(ThreadInfo *inf) {
+    return (BOOL) (exit_ends_threads || inf->called_exit);
 }
 
 /* A thread that comes back from a blocking call while the exit ends the

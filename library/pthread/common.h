@@ -86,6 +86,10 @@ typedef struct {
     struct MinNode node;
     void (*routine)(void *);
     void *arg;
+    /* Pushed by the library itself (__pthread_cleanup_push_library()): it
+     * undoes the library's own state, such as a condition wait's entry, and
+     * runs also when the exit ends the thread (pthread_exit()). */
+    BOOL library;
 } CleanupHandler;
 
 typedef struct {
@@ -134,6 +138,10 @@ typedef struct {
 	struct MsgPort timerPort;
 	struct TimeRequest timerIO;
 	BOOL timerOpen;
+
+	/* Set when this thread called exit() or _exit(), which end it
+	 * (__pthread_exit_from_exit()). */
+	BOOL called_exit;
 
 	/* A caller-given stack: the StackSwap structure, kept here and not on the stack it swaps away from */
 	struct StackSwapStruct swap;
@@ -201,6 +209,8 @@ int _pthread_cond_timedwait(pthread_cond_t *cond, pthread_mutex_t *mutex, const 
 int _pthread_cond_timedwait_wake(pthread_cond_t *cond, pthread_mutex_t *mutex, const struct timespec *abstime, BOOL relative,
                                  ULONG wake, ULONG *woken);
 int _pthread_cond_broadcast(pthread_cond_t *cond, BOOL onlyfirst);
+void __pthread_cleanup_push_library(void (*routine)(void *), void *arg);
+BOOL __pthread_ended_by_exit(ThreadInfo *inf);
 
 extern int _pthread_concur;
 

@@ -565,7 +565,7 @@ handle_fildes_io(void *arg) {
                 wakeup_time.tv_nsec -= 1000000000;
                 ++wakeup_time.tv_sec;
             }
-            pthread_cleanup_push(release_requests_mutex, &__aio_requests_mutex);
+            __pthread_cleanup_push_library(release_requests_mutex, &__aio_requests_mutex);
             pthread_cond_timedwait(&__aio_new_request_notification,
                                    &__aio_requests_mutex,
                                    &wakeup_time);
