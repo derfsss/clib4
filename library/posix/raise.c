@@ -76,6 +76,12 @@ __raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled) {
     if ((FLAG_IS_CLEAR(*__current_sigmask_f(__clib4), sigmask(sig)) && FLAG_IS_CLEAR(__clib4->local_signals_blocked, sigmask(sig))) || sig == SIGKILL) {
         signal_handler_t handler;
 
+        /* This delivery is the signal's delivery: signals do not queue, so
+           a raise of it that was left pending while it was blocked (an
+           earlier sigprocmask() block) is used up here, and a raise left
+           pending while its handler runs is delivered after the handler. */
+        __atomic_fetch_and(&__clib4->local_raised_signals_blocked, ~sigmask(sig), __ATOMIC_SEQ_CST);
+
         /* Which handler is installed for this signal? */
         handler = __clib4->__signal_handler_table[sig - SIGHUP];
 
