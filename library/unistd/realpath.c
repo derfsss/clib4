@@ -21,6 +21,7 @@ realpath(const char *path_name, char *buffer) {
     SHOWPOINTER(buffer);
 
     __check_abort_f(__clib4);
+    __follow_current_dir(__clib4);
 
     /*
     If buffer is specified as NULL, then realpath() uses

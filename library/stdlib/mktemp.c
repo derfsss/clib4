@@ -33,6 +33,7 @@ mktemp(char *name_template) {
     assert(name_template != NULL);
 
     __check_abort_f(__clib4);
+    __follow_current_dir(__clib4);
 
     if (name_template == NULL) {
         SHOWMSG("invalid name template");

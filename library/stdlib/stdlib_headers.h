@@ -134,4 +134,8 @@ extern char *getenv_r(struct _clib4 *__clib4, const char *name, int *offset);
 
 #define NAMELEN 32
 
+#ifndef _UNISTD_CURRENT_DIR_H
+#include "../unistd/current_dir.h"
+#endif /* _UNISTD_CURRENT_DIR_H */
+
 #endif /* _STDLIB_HEADERS_H */

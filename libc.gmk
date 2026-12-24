@@ -803,6 +803,7 @@ C_UNISTD := \
 	unistd/reallocarray.o \
 	unistd/realpath.o \
 	unistd/restorepathname.o \
+	unistd/current_dir.o \
 	unistd/setcurrentpath.o \
 	unistd/setdomainname.o \
 	unistd/setlogin.o \

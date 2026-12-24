@@ -22,8 +22,12 @@ getexecfullname(void) {
     else
         dir_lock = GetProgramDir(); /* shared lock, must not be unlocked; BZERO if none */
 
-    if (dir_lock == BZERO ||!NameFromLock(dir_lock, (STRPTR) dir_name, sizeof(dir_name)))
+    if (dir_lock == BZERO ||!NameFromLock(dir_lock, (STRPTR) dir_name, sizeof(dir_name))) {
+        struct program_dir *program = __lock_current_path(__clib4);
+
         strlcpy(dir_name, __clib4->__current_path_name, sizeof(dir_name));
+        __unlock_current_path(program);
+    }
 
     /* __progname may contain a path (e.g. "Work:Clib4Tests/exec_test2"): keep only the file name */
     const char *base_name = __clib4->__progname;

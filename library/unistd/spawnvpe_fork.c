@@ -77,6 +77,7 @@ spawnvpe_fork(
 	struct Task *thisTask = FindTask(NULL);
 
     __set_errno(0);
+    __follow_current_dir(__clib4);
 
     D(("spawnvpe_fork: Starting fork-like process [%s]\n", name));
 

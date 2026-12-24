@@ -22,6 +22,8 @@ statvfs(const char *path, struct statvfs *buf) {
     SHOWSTRING(path);
     SHOWPOINTER(buf);
 
+    __follow_current_dir(__clib4);
+
     if (__clib4->__unix_path_semantics) {
         if (__translate_unix_to_amiga_path_name(&path, &path_name_nti) != 0)
             goto out;

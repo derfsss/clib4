@@ -126,6 +126,7 @@ utimensat(int fd, const char *path, const struct timespec times[2], int flags) {
     enum date_action action = DATE_SET;
 
     __check_abort_f(__clib4);
+    __follow_current_dir(__clib4);
 
     if (times != NULL && (!valid_nsec(times[0].tv_nsec) || !valid_nsec(times[1].tv_nsec))) {
         __set_errno_r(__clib4, EINVAL);

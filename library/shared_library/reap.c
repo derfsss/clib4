@@ -62,6 +62,7 @@
 #include "../posix/ipc_headers.h"
 #include "../socket/socket_headers.h"
 #include "../wmem/wmem_allocator_block.h"
+#include "../unistd/current_dir.h"
 
 extern struct ExecIFace *IExec;
 extern struct DOSIFace *IDOS;
@@ -228,7 +229,7 @@ APTR __reap_start_thread(APTR entry, const struct TagItem *tags)
     struct Process *p;
 
     __reap_thread_next(ctx, entry);
-    p = IDOS->CreateNewProcTagList(tags);
+    p = __create_thread_process(ctx, tags);
     __asm__ volatile("" : "+r"(p) : : "memory");
     __reap_thread_started();
     if (p != NULL)
@@ -1015,6 +1016,13 @@ static void __attribute__((noinline)) arena_round(struct ReapMsg *msg, int progr
             if (res != NULL)
                 msg->rm_LibcObjects += finish_program(msg, res, rp, ctx);
         }
+        /* Only here: any process of the program may be using it. A lock is waited for as in the library round. */
+        if (!(flags & RRF_REBOOTADVISED)) {
+            if (__abandon_current_dir(ctx))
+                msg->rm_LibcObjects++;
+            else
+                IExec->DebugPrintF("clib4: '%s': its current directory stays locked\n", name);
+        }
     }
 
     note_heap(ctx, victim, gate, name);
@@ -1146,9 +1154,10 @@ BOOL __reap_stop(void)
 
 #include <proto/dos.h>
 
+#include "clib4.h"
+#include "dos.h"
 #include "reap.h"
-
-extern struct DOSIFace *IDOS;
+#include "../unistd/current_dir.h"
 
 /* Without the ARiAOS4 kernel nothing is recorded: a thread is a plain process. */
 void __reap_init(void) {}
@@ -1157,7 +1166,7 @@ void __reap_program_add(struct _clib4 *__clib4) { (void) __clib4; }
 void __reap_program_remove(struct _clib4 *__clib4) { (void) __clib4; }
 void __reap_thread_next(struct _clib4 *__clib4, APTR entry) { (void) __clib4; (void) entry; }
 void __reap_thread_started(void) {}
-APTR __reap_start_thread(APTR entry, const struct TagItem *tags) { (void) entry; return IDOS->CreateNewProcTagList(tags); }
+APTR __reap_start_thread(APTR entry, const struct TagItem *tags) { (void) entry; return __create_thread_process(__getClib4(), tags); }
 void __reap_threads_done(void) {}
 BOOL __reap_track_file(struct _clib4 *__clib4, BPTR file) { (void) __clib4; (void) file; return FALSE; }
 BOOL __reap_track_lock(struct _clib4 *__clib4, BPTR lock) { (void) __clib4; (void) lock; return FALSE; }

@@ -28,6 +28,7 @@ system(const char *command) {
         SHOWSTRING(command);
 
     __check_abort_f(__clib4);
+    __follow_current_dir(__clib4);
 
     /* A NULL pointer for the name of the command to execute is
      * really a query to find out whether a shell is available.

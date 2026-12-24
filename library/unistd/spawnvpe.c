@@ -48,6 +48,7 @@ spawnvpe(
     struct spawnData *data = NULL;
 
     __set_errno(0);
+    __follow_current_dir(__clib4);
 
     D(("Starting new process [%s]\n", name));
 

@@ -8,6 +8,17 @@
 #include "unistd_headers.h"
 #endif /* _UNISTD_HEADERS_H */
 
+/* Is the current directory the root directory, "/"? */
+static BOOL
+current_dir_is_root(struct _clib4 *__clib4) {
+    struct program_dir *program = __lock_current_path(__clib4);
+    BOOL is_root = __clib4->__current_path_name[0] == '/' && __clib4->__current_path_name[1] == '\0';
+
+    __unlock_current_path(program);
+
+    return is_root;
+}
+
 /*
  * The following patterns must translate properly:
  *
@@ -459,7 +470,7 @@ translate_unix_to_amiga_name(char const **name_ptr, struct name_translation_info
 
                 name[len] = '\0';
                 D(("name = '%s' (line %ld)", name, __LINE__));
-            } else if (__clib4->__current_path_name[0] == '/' && __clib4->__current_path_name[1] == '\0' &&
+            } else if (current_dir_is_root(__clib4) &&
                        !(is_command && memchr(name, '/', len) == NULL) &&
                        ((len == 1 && name[0] == '.') || first_component_is_volume(name, len))) {
                 /* The current directory is the root directory, which has

@@ -20,6 +20,7 @@ int statfs(const char *path, struct statfs *buf) {
     SHOWPOINTER(buf);
 
     __check_abort_f(__clib4);
+    __follow_current_dir(__clib4);
 
     assert(path != NULL && buf != NULL);
 

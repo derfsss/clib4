@@ -152,6 +152,7 @@ readlink(const char *path_name, char *buffer, int buffer_size) {
     assert(path_name != NULL && buffer != NULL);
 
     __check_abort_f(__clib4);
+    __follow_current_dir(__clib4);
 
     if (path_name == NULL || buffer == NULL) {
         SHOWSTRING("invalid parameters");

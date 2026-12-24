@@ -19,6 +19,8 @@ pathconf(const char *path, int name) {
     SHOWSTRING(path);
     SHOWVALUE(name);
 
+    __follow_current_dir(__clib4);
+
     if (path == NULL) {
         SHOWMSG("invalid path name");
 

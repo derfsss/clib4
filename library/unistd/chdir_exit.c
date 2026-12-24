@@ -14,20 +14,7 @@ void __chdir_exit(void) {
     ENTER();
     struct _clib4 *__clib4 = __CLIB4;
 
-    if (__clib4->__current_directory_changed) {
-        BPTR old_dir;
-
-        old_dir = SetCurrentDir(__clib4->__original_current_directory);
-        __clib4->__original_current_directory = BZERO;
-
-        if (__clib4->__unlock_current_directory && old_dir != BZERO) {
-            UnLock(old_dir);
-
-            __clib4->__unlock_current_directory = FALSE;
-        }
-
-        __clib4->__current_directory_changed = FALSE;
-    }
+    __restore_current_dir(__clib4);
 
     LEAVE();
 }

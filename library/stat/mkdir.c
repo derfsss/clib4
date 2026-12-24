@@ -72,6 +72,7 @@ int mkdir(const char *path_name, mode_t mode) {
     assert(path_name != NULL);
 
     __check_abort_f(__clib4);
+    __follow_current_dir(__clib4);
 
     if (path_name == NULL) {
         SHOWMSG("invalid path name parameter");

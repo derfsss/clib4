@@ -25,6 +25,7 @@ utimes(const char *name, const struct timeval *tvp) {
     ENTER();
 
     __check_abort_f(__clib4);
+    __follow_current_dir(__clib4);
 
     if (!tvp) {
         DateStamp(&ds);

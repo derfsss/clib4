@@ -475,7 +475,6 @@ reent_exit(struct _clib4 *__clib4) {
 static void
 set_current_path_from_dir(struct _clib4 *__clib4) {
     struct Process *process = __clib4->self;
-    const UBYTE current_dir_name[256] = {0};
 
     if (process == NULL) {
         process = (struct Process *) FindTask(NULL);
@@ -483,9 +482,7 @@ set_current_path_from_dir(struct _clib4 *__clib4) {
             return;
     }
 
-    if (NameFromLock(process->pr_CurrentDir, (STRPTR) current_dir_name, sizeof(current_dir_name))) {
-        __set_current_path((const char *) current_dir_name);
-    }
+    __name_current_dir(__clib4, process);
 }
 
 void enableUnixPaths(void) {

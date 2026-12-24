@@ -21,6 +21,7 @@ tmpfile(void) {
     ENTER();
 
     __check_abort_f(__clib4);
+    __follow_current_dir(__clib4);
 
     temp_file_name = __malloc_r(__clib4, L_tmpnam);
     if (temp_file_name == NULL) {

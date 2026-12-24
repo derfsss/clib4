@@ -457,6 +457,8 @@ int execve(const char *path, char *const argv[], char *const envp[]) {
     struct Process *me = (struct Process *) FindTask(NULL);
     uint32 old_uid;
 
+    __follow_current_dir(__CLIB4);
+
     /* We begin by trying to find the command to execute */
     if (find_command((char *) path, &pi) != 0)
         goto out;

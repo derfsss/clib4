@@ -99,6 +99,7 @@
 #endif /* _STDLIB_CONSTRUCTOR_H */
 
 #include "reap.h"
+#include "../unistd/current_dir.h"
 
 /* This is variable defines where to start to bind unix local ports using inet addresses */
 struct UnixSocket {
@@ -856,6 +857,7 @@ struct Clib4Library *libOpen(struct LibraryManagerInterface *Self, uint32 versio
             /* At this point exe is fully initialized */
             __clib4->__fully_initialized = TRUE;
             __clib4->__lib_open_count = 1;
+            __add_current_dir(__clib4);
 #ifdef ARIAOS4
             __reap_program_add(__clib4);
 #endif
@@ -922,6 +924,8 @@ BPTR libExpunge(struct LibraryManagerInterface *Self) {
         libBase->libNode.lib_Flags |= LIBF_DELEXP;
         return result;
     }
+
+    __current_dir_exit();
 
     struct Clib4Resource *res = (APTR) IExec->OpenResource(RESOURCE_NAME);
     if (res) {
@@ -1435,6 +1439,8 @@ struct Clib4Library *libInit(struct Clib4Library *libBase, BPTR seglist, struct 
             goto out;
         }
     }
+
+    __current_dir_init();
 
 #ifdef ARIAOS4
     __reap_init();

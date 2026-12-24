@@ -49,20 +49,13 @@ fchdir(int file_descriptor) {
         goto out;
     }
 
-    /* As chdir() does */
-    if (__clib4->__current_directory_changed) {
-        BPTR old_dir = SetCurrentDir(dir_lock);
-
-        if (__clib4->__unlock_current_directory && old_dir != BZERO)
-            UnLock(old_dir);
-    } else {
-        __clib4->__original_current_directory = SetCurrentDir(dir_lock);
-        __clib4->__current_directory_changed = TRUE;
-    }
-    __clib4->__unlock_current_directory = TRUE;
-
     /* No name is known: getcwd() asks for the directory's */
-    __set_current_path("");
+    error = __change_current_dir(__clib4, dir_lock, "");
+    if (error != 0) {
+        UnLock(dir_lock);
+        __set_errno_r(__clib4, error);
+        goto out;
+    }
 
     result = OK;
 

@@ -34,6 +34,7 @@ spawnv(int mode, const char *file, const char **argv) {
     }
 
     __set_errno(0);
+    __follow_current_dir(__clib4);
 
     if (__clib4->__unix_path_semantics) {
         if (__translate_unix_to_amiga_command_name(&file, &path_nti) != 0) {

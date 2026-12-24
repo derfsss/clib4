@@ -82,6 +82,7 @@ wb_file_init(struct _clib4 *__clib4) {
 
     __clib4->__original_current_directory = SetCurrentDir(__clib4->__WBenchMsg->sm_ArgList[0].wa_Lock);
     __clib4->__current_directory_changed = TRUE;
+    __set_start_dir(__clib4, __clib4->__WBenchMsg->sm_ArgList[0].wa_Lock);
 
     if (__clib4->__WBenchMsg->sm_ToolWindow != NULL) {
         __clib4->input = Open(__clib4->__WBenchMsg->sm_ToolWindow, MODE_NEWFILE);

@@ -28,6 +28,7 @@ getcwd(char *buffer, size_t buffer_size) {
     SHOWVALUE(buffer_size);
 
 	__check_abort_f(__clib4);
+    __follow_current_dir(__clib4);
 
     if (buffer_size == 0 || buffer == NULL) {
         /* As an extension to the POSIX.1-2001 standard, glibc's getcwd()
@@ -56,8 +57,11 @@ getcwd(char *buffer, size_t buffer_size) {
     }
 
     if (__clib4->__unix_path_semantics) {
+        struct program_dir *program = __lock_current_path(__clib4);
+
         if (__clib4->__current_path_name[0] != '\0') {
             if (buffer_size < strlen(__clib4->__current_path_name) + 1) {
+                __unlock_current_path(program);
                 SHOWMSG("buffer is too small");
 
                 __set_errno(ERANGE);
@@ -70,6 +74,8 @@ getcwd(char *buffer, size_t buffer_size) {
 
             result = buffer;
         }
+
+        __unlock_current_path(program);
     }
 
     if (result == NULL) {

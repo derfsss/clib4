@@ -22,6 +22,8 @@ openat(int fd, const char *filename, int flags, ...) {
     int result = -1;
     struct _clib4 *__clib4 = __CLIB4;
 
+    __follow_current_dir(__clib4);
+
     if (filename == NULL) {
         __set_errno (EINVAL);
         goto out;

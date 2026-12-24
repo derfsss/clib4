@@ -80,6 +80,7 @@ __open_r(struct _clib4 *__clib4, const char *path_name, int open_flag, ... /* mo
     assert(UtilityBase != NULL);
 
     __check_abort_f(__clib4);
+    __follow_current_dir(__clib4);
 
     __stdio_lock(__clib4);
 

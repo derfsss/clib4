@@ -19,6 +19,8 @@ dlopen(const char *path_name, int mode) {
     SHOWSTRING(path_name);
     SHOWVALUE(mode);
 
+    __follow_current_dir(__clib4);
+
     /*
      * POSIX: dlopen(NULL, mode) returns a handle for the main program.
      *

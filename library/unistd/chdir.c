@@ -13,6 +13,7 @@ chdir(const char *path_name) {
     BPTR dir_lock = BZERO;
     struct ExamineData *status = NULL;
     int result = ERROR;
+    int error;
     struct _clib4 *__clib4 = __CLIB4;
 
     ENTER();
@@ -22,6 +23,7 @@ chdir(const char *path_name) {
     assert(path_name != NULL);
 
     __check_abort_f(__clib4);
+    __follow_current_dir(__clib4);
 
     if (path_name == NULL) {
         SHOWMSG("invalid path name");
@@ -50,26 +52,15 @@ chdir(const char *path_name) {
         if (path_name_nti.is_root) {
             SHOWMSG("this is the / directory");
 
-            if (__clib4->__current_directory_changed) {
-                BPTR old_dir;
-
-                old_dir = SetCurrentDir(BZERO);
-
-                if (__clib4->__unlock_current_directory && old_dir != BZERO)
-                    UnLock(old_dir);
-            } else {
-                __clib4->__original_current_directory = SetCurrentDir(BZERO);
-
-                __clib4->__current_directory_changed = TRUE;
-            }
-
-            __clib4->__unlock_current_directory = TRUE;
-
             __restore_path_name(&path_name, &path_name_nti);
 
             /* The name may be relative ('..' at a volume's root), but this
                is the root directory: getcwd() must report "/". */
-            __set_current_path("/");
+            error = __change_current_dir(__clib4, BZERO, "/");
+            if (error != 0) {
+                __set_errno(error);
+                goto out;
+            }
 
             result = OK;
 
@@ -98,28 +89,16 @@ chdir(const char *path_name) {
         goto out;
     }
 
-    if (__clib4->__current_directory_changed) {
-        BPTR old_dir;
-
-        old_dir = SetCurrentDir(dir_lock);
-
-        if (__clib4->__unlock_current_directory && old_dir != BZERO)
-            UnLock(old_dir);
-    } else {
-        __clib4->__original_current_directory = SetCurrentDir(dir_lock);
-
-        __clib4->__current_directory_changed = TRUE;
-    }
-
-    __clib4->__unlock_current_directory = TRUE;
-
-    dir_lock = BZERO;
-
     if (__clib4->__unix_path_semantics)
         __restore_path_name(&path_name, &path_name_nti);
 
-    /* ZZZ this must not fail */
-    __set_current_path(path_name);
+    error = __change_current_dir(__clib4, dir_lock, path_name);
+    if (error != 0) {
+        __set_errno(error);
+        goto out;
+    }
+
+    dir_lock = BZERO;
 
     result = OK;
 

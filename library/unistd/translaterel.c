@@ -11,6 +11,7 @@ __translate_relative_path_name(char const **name_ptr, char *replacement_buffer, 
     int result = ERROR;
     char *name;
     struct _clib4 *__clib4 = __CLIB4;
+    struct program_dir *program = NULL;
 
     assert(name_ptr != NULL && (*name_ptr) != NULL && replacement_buffer != NULL);
 
@@ -19,6 +20,7 @@ __translate_relative_path_name(char const **name_ptr, char *replacement_buffer, 
      * are not modified, though.
      */
     name = (char *) (*name_ptr);
+    program = __lock_current_path(__clib4);
     if (__clib4->__current_path_name[0] != '\0' && name[0] != '/') {
         size_t total_len;
         BOOL add_slash;
@@ -62,6 +64,8 @@ __translate_relative_path_name(char const **name_ptr, char *replacement_buffer, 
     result = OK;
 
 out:
+
+    __unlock_current_path(program);
 
     return (result);
 }

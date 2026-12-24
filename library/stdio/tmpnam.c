@@ -25,6 +25,7 @@ tmpnam(char *buf) {
     ENTER();
 
     __check_abort_f(__clib4);
+    __follow_current_dir(__clib4);
 
     /* If no user-supplied buffer is available, use the local one. */
     if (buf == NULL)
