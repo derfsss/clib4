@@ -92,6 +92,8 @@ stat(const char *path_name, struct stat *st) {
 
             if (__fifo_channel(__clib4, path_name, channel, sizeof(channel))) {
                 __fifo_stat(st, channel);
+                /* mkfifo() made it as a soft link: that is the object there is */
+                st->st_ino = __soft_link_ino(path_name);
 
                 result = OK;
                 goto out;
