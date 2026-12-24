@@ -429,6 +429,7 @@ extern void __fd_attemptLock(struct fd *fd);
 extern void __fd_unlock(struct fd *fd);
 
 extern BPTR __resolve_fd_file(struct fd * fd);
+extern BOOL __fd_never_waits(struct fd *fd);
 
 /* Whether this pipe() read end is empty and every writer has closed it,
    as far as the PIPE: handler can tell (select_signal.c) */

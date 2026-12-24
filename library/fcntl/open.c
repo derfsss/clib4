@@ -505,6 +505,9 @@ directory:
 
         if (FLAG_IS_SET(open_flag, O_NONBLOCK))
             SET_FLAG(fd->fd_Flags, FDF_NON_BLOCKING);
+    } else if (FLAG_IS_SET(open_flag, O_NONBLOCK) && FLAG_IS_CLEAR(open_flag, O_PATH) && __fd_never_waits(fd)) {
+        /* It has no effect here, but F_GETFL reports it */
+        SET_FLAG(fd->fd_Flags, FDF_NON_BLOCKING);
     }
 
     SET_FLAG(fd->fd_Flags, FDF_IN_USE);

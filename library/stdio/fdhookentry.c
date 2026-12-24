@@ -268,6 +268,19 @@ static void __wait_console_input(struct _clib4 *__clib4, struct fd *fd, BPTR fil
     }
 }
 
+/* A regular file, a directory or NIL:, on which O_NONBLOCK has no effect: no
+ * read or write waits for another program. */
+BOOL
+__fd_never_waits(struct fd *fd) {
+    BPTR file;
+
+    if (FLAG_IS_SET(fd->fd_Flags, FDF_IS_DIRECTORY) || FLAG_IS_SET(fd->fd_Flags, FDF_CACHE_POSITION))
+        return TRUE;
+
+    file = __resolve_fd_file(fd);
+    return (BOOL) (file != BZERO && ((struct FileHandle *) BADDR(file))->fh_MsgPort == NULL);
+}
+
 static int64_t
 fd_hook_once(struct _clib4 *__clib4, struct fd *fd, struct file_action_message *fam,
              uint32_t interrupting, BOOL *interrupted) {
@@ -1066,7 +1079,7 @@ fd_hook_once(struct _clib4 *__clib4, struct fd *fd, struct file_action_message *
 
             SHOWMSG("file_action_set_blocking");
 
-            if (!FLAG_IS_SET(fd->fd_Flags, FDF_IS_DIRECTORY) && !FLAG_IS_SET(fd->fd_Flags, FDF_PATH_ONLY)) {
+            if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_PATH_ONLY)) {
                 if (FLAG_IS_SET(fd->fd_Flags, FDF_IS_INTERACTIVE) || FLAG_IS_SET(fd->fd_Flags, FDF_PIPE)) {
                     LONG mode;
 
@@ -1099,10 +1112,17 @@ fd_hook_once(struct _clib4 *__clib4, struct fd *fd, struct file_action_message *
                     }
 
                     result = OK;
+                } else if (fam->fam_Arg != 0 || __fd_never_waits(fd)) {
+                    /* POSIX: O_NONBLOCK can be set here, without effect;
+                       the caller records it for F_GETFL. */
+                    SHOWMSG("nothing to change");
+
+                    result = OK;
                 } else {
+                    /* A device: its reads would go on waiting */
                     SHOWMSG("can't do anything here");
 
-                    fam->fam_Error = EBADF;
+                    fam->fam_Error = ENOTSUP;
                 }
             } else
                 fam->fam_Error = EBADF;
