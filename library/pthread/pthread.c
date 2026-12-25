@@ -51,7 +51,7 @@ void __attribute__((destructor, used)) __pthread_exit();
 /* Set while __pthread_exit_func() ends the program's threads. Kept here,
  * not read from struct _clib4, which an older clib4.library does not give
  * that field. */
-static volatile BOOL exit_ends_threads = FALSE;
+volatile BOOL exit_ends_threads = FALSE;
 
 /* The first clib4.library whose struct _clib4 has __end_thread_at_exit. */
 #define END_THREAD_VERSION      2

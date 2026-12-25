@@ -213,6 +213,8 @@ int _pthread_cond_timedwait_wake(pthread_cond_t *cond, pthread_mutex_t *mutex, c
 int _pthread_cond_broadcast(pthread_cond_t *cond, BOOL onlyfirst);
 void __pthread_cleanup_push_library(void (*routine)(void *), void *arg);
 BOOL __pthread_ended_by_exit(ThreadInfo *inf);
+/* Set while __pthread_exit_func() ends the program's threads */
+extern volatile BOOL exit_ends_threads;
 
 extern int _pthread_concur;
 

@@ -37,6 +37,20 @@
 #include "common.h"
 #include "pthread.h"
 
+/* The joined thread, or another one, called exit(): the main thread leaves
+ * through its own exit path instead of returning into the program, also when
+ * the thread had ended before the join began to wait and so could not wake
+ * it. Not from the joins that the exit itself makes. */
+static void
+leave_if_requested(const ThreadInfo *me) {
+    struct _clib4 *__clib4 = __CLIB4;
+
+    if (me == &threads[0] && __clib4->__exit_requested && !exit_ends_threads) {
+        __clib4->__exit_requested = FALSE;
+        _exit(__clib4->__exit_value);
+    }
+}
+
 int
 pthread_join(pthread_t thread, void **value_ptr) {
     ThreadInfo *inf = GetThreadInfo(thread);
@@ -68,6 +82,7 @@ pthread_join(pthread_t thread, void **value_ptr) {
 
         _pthread_clear_threadinfo(inf);
         MutexRelease(thread_sem);
+        leave_if_requested(me);
         return 0;
     }
 
@@ -163,6 +178,7 @@ pthread_join(pthread_t thread, void **value_ptr) {
         _pthread_clear_threadinfo(inf);
 
         MutexRelease(thread_sem);
+        leave_if_requested(me);
         if (break_held)
             SetSignal(SIGBREAKF_CTRL_C, SIGBREAKF_CTRL_C);
         return 0;
