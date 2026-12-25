@@ -454,8 +454,6 @@ int execve(const char *path, char *const argv[], char *const envp[]) {
     BOOL success = FALSE;
     BOOL clean_up_env = FALSE;
     BPTR old_dir;
-    struct Process *me = (struct Process *) FindTask(NULL);
-    uint32 old_uid;
 
     __follow_current_dir(__CLIB4);
 
@@ -565,17 +563,9 @@ int execve(const char *path, char *const argv[], char *const envp[]) {
        the output of the command. */
     __flush_all_files(__CLIB4, -1);
 
-    /* The command runs in this process but is a program of its own: if it
-       uses clib4, it must get its own context, not this program's. Hide
-       this program's context from libOpen() while the command runs. */
-    old_uid = me->pr_UID;
-    me->pr_UID = 0;
-
     /* Now try to run the program with the accumulated parameters */
     result = RunCommand((pi->resident_command != NULL) ? pi->resident_command->seg_Seg : pi->segment_list,
                         Cli()->cli_DefaultStack * sizeof(LONG), arg_string, arg_string_len);
-
-    me->pr_UID = old_uid;
 
     /* Restore the home directory */
     SetProgramDir(old_dir);
@@ -604,9 +594,12 @@ out:
     if (arg_string != NULL)
         free(arg_string);
 
-    /* If things went well, we can actually quit now. */
-    if (success)
+    /* If things went well, we can actually quit now. A break signal that is left was meant for
+       the program that has ended. */
+    if (success) {
+        SetSignal(0, SIGBREAKF_CTRL_C);
         __execve_exit(result);
+    }
 
     /* Just in case somebody wants to quit... */
     __check_abort();
