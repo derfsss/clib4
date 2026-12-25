@@ -380,7 +380,9 @@ sem_timedwait(sem_t *sem, const struct timespec *abstime) {
                 break_held = TRUE;
         }
 
-        if (sem->value == 0 && __clib4->__signals_interrupting != interrupting)
+        /* Only on the main thread: another one has passed its ^C on, and the
+           handler that was counted ran there. */
+        if (main_task && sem->value == 0 && __clib4->__signals_interrupting != interrupting)
             result = EINTR;
     }
 
