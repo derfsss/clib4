@@ -27,14 +27,12 @@ count_poll_descriptors(const struct pollfd *pArray, nfds_t n_fds) {
 
 /* The sets must hold num_fds descriptors. */
 static void
-map_poll_spec(struct pollfd *pArray, nfds_t n_fds, int num_fds, fd_set *pReadSet, fd_set *pWriteSet, fd_set *pExceptSet, BOOL *stdin_set_raw) {
+map_poll_spec(struct pollfd *pArray, nfds_t n_fds, int num_fds, fd_set *pReadSet, fd_set *pWriteSet, fd_set *pExceptSet) {
     register nfds_t i;             /* loop control */
     register struct pollfd *pCur;  /* current array element */
     struct _clib4 *__clib4 = __CLIB4;
 
     ENTER();
-
-    *stdin_set_raw = FALSE;
 
     SHOWPOINTER(pArray);
     SHOWVALUE(n_fds);
@@ -85,23 +83,9 @@ map_poll_spec(struct pollfd *pArray, nfds_t n_fds, int num_fds, fd_set *pReadSet
         if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_PIPE))
             SET_FLAG(fd->fd_Flags, FDF_POLL);
 
-        /* Use the file descriptor number (pCur->fd), not the BPTR fd_File. */
-        if (pCur->fd >= STDIN_FILENO && pCur->fd <= STDERR_FILENO) {
-            if (pCur->fd == STDIN_FILENO && FLAG_IS_SET(fd->fd_Flags, FDF_IS_INTERACTIVE)) {
-                /* Set RAW mode so WaitSelect can detect individual keystrokes.
-                 * Track this so we can restore cooked mode after poll returns. */
-                BPTR file = __resolve_fd_file(fd);
-                if (file != BZERO) {
-                    SetMode(file, DOSTRUE);
-                    *stdin_set_raw = TRUE;
-                }
-
-                SET_FLAG(fd->fd_Flags, FDF_NON_BLOCKING);
-            }
-            else if (pCur->fd != STDIN_FILENO) {
-                SET_FLAG(fd->fd_Flags, FDF_WRITE | FDF_IS_INTERACTIVE);
-            }
-        }
+        /* select() leaves out standard streams that are not interactive. */
+        if (pCur->fd == STDOUT_FILENO || pCur->fd == STDERR_FILENO)
+            SET_FLAG(fd->fd_Flags, FDF_WRITE | FDF_IS_INTERACTIVE);
     }
 
     LEAVE();
@@ -229,13 +213,10 @@ map_pipe_hangups(struct pollfd *pArray, nfds_t n_fds) {
 }
 
 /*
- * poll_cleanup — Restore console mode and fd flags after select returns.
- *
- * If map_poll_spec set stdin to RAW mode, restore cooked (canonical) mode.
- * Also clear the temporary FDF_POLL and FDF_NON_BLOCKING flags.
+ * poll_cleanup — Clear the temporary FDF_POLL flag after select returns.
  */
 static void
-poll_cleanup(struct pollfd *pArray, nfds_t n_fds, BOOL stdin_was_set_raw) {
+poll_cleanup(struct pollfd *pArray, nfds_t n_fds) {
     struct _clib4 *__clib4 = __CLIB4;
     nfds_t i;
     struct pollfd *pCur;
@@ -249,15 +230,6 @@ poll_cleanup(struct pollfd *pArray, nfds_t n_fds, BOOL stdin_was_set_raw) {
             continue;
 
         CLEAR_FLAG(fd->fd_Flags, FDF_POLL);
-
-        if (pCur->fd == STDIN_FILENO && stdin_was_set_raw) {
-            /* Restore cooked (canonical) mode on stdin. */
-            BPTR file = __resolve_fd_file(fd);
-            if (file != BZERO)
-                SetMode(file, DOSFALSE);
-
-            CLEAR_FLAG(fd->fd_Flags, FDF_NON_BLOCKING);
-        }
     }
 }
 
@@ -274,7 +246,6 @@ __poll(struct pollfd *fds, nfds_t nfds, int timeout, uint32_t *signals) {
     int ready_descriptors;                      /* function result */
     int num_fds;                                /* highest fd value plus one */
     struct timeval *pTimeout;                   /* actually passed */
-    BOOL stdin_set_raw = FALSE;
 
     if ((fds == NULL) && (nfds != 0)) {
         __set_errno(EFAULT);
@@ -302,7 +273,7 @@ __poll(struct pollfd *fds, nfds_t nfds, int timeout, uint32_t *signals) {
     memset(&stime, 0, sizeof(stime));
 
     /* Map the poll() file descriptor list in the select() data structures. */
-    map_poll_spec(fds, nfds, num_fds, read_descs, write_descs, except_descs, &stdin_set_raw);
+    map_poll_spec(fds, nfds, num_fds, read_descs, write_descs, except_descs);
 
     /* Map the poll() timeout value in the select() timeout structure. */
     pTimeout = map_timeout(timeout, &stime);
@@ -341,8 +312,8 @@ __poll(struct pollfd *fds, nfds_t nfds, int timeout, uint32_t *signals) {
         }
     }
 
-    /* Restore stdin cooked mode and clear temporary flags. */
-    poll_cleanup(fds, nfds, stdin_set_raw);
+    /* Clear temporary flags. */
+    poll_cleanup(fds, nfds);
 
     if (sets != small_sets[0].fds_bits)
         __free_r(__clib4, sets);
