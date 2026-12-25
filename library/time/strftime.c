@@ -573,9 +573,10 @@ strftime(char *s, size_t maxsize, const char *format, const struct tm *tm) {
         locale = __clib4->__locale_table[LC_TIME];
         if (locale != NULL) {
             use_locale = tm_to_datestamp(tm, &ds);
-            if (!use_locale) {
+            if (!use_locale && tm->tm_year >= 78 && tm->tm_year <= 137) {
                 /* Fields out of their range: mktime() works out the date they
-                   stand for */
+                   stand for. Not for other years: mktime() may not be able to
+                   give their dates. */
                 struct tm tm_copy = (*tm);
 
                 if (mktime(&tm_copy) != (time_t) -1)
