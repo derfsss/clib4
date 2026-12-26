@@ -221,10 +221,10 @@ void __pthread_end_now(ThreadInfo *inf);
 /* Takes a waiter off the condition's list, unless a signal already did. */
 void __pthread_cond_unlink(pthread_cond_t *cond, CondWaiter *waiter);
 /* The main thread's: is a thread left? The second one also ends them when they
- * all wait. */
+ * all wait, and sends a CTRL-C to those that wait for one by themselves. */
 BOOL __pthread_any_left(void);
-/* Do all the threads left wait, cancelled by the exit? *waits changes when one
- * of them begins another wait. */
+/* Do all the threads left wait, cancelled by the exit, in this library or for a
+ * CTRL-C? *waits changes when one of them begins another wait in the library. */
 BOOL __pthread_all_idle(uint32 *waits);
 BOOL __pthread_exit_tick(void);
 void __pthread_exit_begins(void);

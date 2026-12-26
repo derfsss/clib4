@@ -157,6 +157,21 @@ static int look_at_threads(int *left) {
     return state;
 }
 
+/* Does it wait for a CTRL-C in a Wait() of the program's own? The waits of this
+ * library are marked, except those of a thread that is ending; clib4.library
+ * marks its own from WAIT_HOOK_VERSION on. */
+static BOOL waits_for_break(const ThreadInfo *inf) {
+    const struct Task *task = (const struct Task *) inf->task;
+
+    if (!__pthread_library_is(WAIT_HOOK_VERSION, WAIT_HOOK_REVISION))
+        return FALSE;
+    if (is_ending(inf) || task->tc_State != TS_WAIT || (task->tc_SigWait & SIGBREAKF_CTRL_C) == 0)
+        return FALSE;
+    /* Looked at last: a wait of this library is marked before it begins */
+    __sync_synchronize();
+    return (BOOL) !inf->waiting;
+}
+
 BOOL __pthread_any_left(void) {
     int left;
 
@@ -167,18 +182,20 @@ BOOL __pthread_any_left(void) {
 }
 
 BOOL __pthread_all_idle(uint32 *waits) {
-    BOOL idle;
-    int i, left;
+    BOOL idle = TRUE;
+    int i;
 
     MutexObtain(thread_sem);
-    idle = (BOOL) (look_at_threads(&left) != THREADS_RUN);
     for (i = PTHREAD_FIRST_THREAD_SLOT; idle && i < PTHREAD_THREADS_MAX; i++) {
         const ThreadInfo *inf = &threads[i];
 
+        if (inf->task == NULL || inf->status == THREAD_STATE_IDLE)
+            continue;
+        if (is_ending(inf) || (!inf->waiting && !waits_for_break(inf)))
+            idle = FALSE;
         /* One that disabled cancellation was not interrupted, and one that a
          * cleanup handler started was not cancelled: they get all of the time */
-        if (inf->task != NULL && inf->status != THREAD_STATE_IDLE &&
-            (!inf->canceled || inf->cancelstate != PTHREAD_CANCEL_ENABLE))
+        if (!inf->canceled || inf->cancelstate != PTHREAD_CANCEL_ENABLE)
             idle = FALSE;
     }
     *waits = __sync_fetch_and_add(&exit_waits_begun, 0);
@@ -194,6 +211,12 @@ BOOL __pthread_exit_tick(void) {
         MutexObtain(thread_sem);
         waits_over = __sync_fetch_and_add(&exit_waits_over, 0);
         state = look_at_threads(&left);
+        /* One in a Wait() of the program's own does not see the cancel. If it
+         * waits for a CTRL-C, that is how it is asked to end. */
+        for (i = PTHREAD_FIRST_THREAD_SLOT; state == THREADS_RUN && i < PTHREAD_THREADS_MAX; i++) {
+            if (threads[i].task != NULL && threads[i].status != THREAD_STATE_IDLE && waits_for_break(&threads[i]))
+                Signal((struct Task *) threads[i].task, SIGBREAKF_CTRL_C);
+        }
         /* They are looked at one after the other, and can wake each other
          * meanwhile. If all of them wait the second time too, and no wait was
          * over in between, there was a moment at which all of them waited. */
