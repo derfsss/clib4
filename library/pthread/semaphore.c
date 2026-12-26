@@ -355,7 +355,7 @@ sem_timedwait(sem_t *sem, const struct timespec *abstime) {
     while (sem->value == 0 && result == 0) {
         ULONG woken = 0;
 
-        __pthread_cleanup_push_library(cancel_wait, sem);
+        pthread_cleanup_push(cancel_wait, sem);
         result = _pthread_cond_timedwait_wake(&sem->count_nonzero, &sem->lock, COND_OWN_CLOCK, abstime, FALSE,
                                               wake, &woken);
         pthread_cleanup_pop(0);

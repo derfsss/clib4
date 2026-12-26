@@ -129,7 +129,7 @@ __aio_suspend_time64(const struct aiocb *const list[], int nent, const struct ti
         };
 
         SHOWMSG("Call pthread_cleanup_push");
-        __pthread_cleanup_push_library(cleanup, &clparam);
+        pthread_cleanup_push(cleanup, &clparam);
 
         struct timespec ts32 = valid_timespec64_to_timespec(ts);
         result = pthread_cond_timedwait(&cond, &__aio_requests_mutex, timeout == NULL ? NULL : &ts32);

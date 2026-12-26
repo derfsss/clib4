@@ -167,6 +167,15 @@ static void timespec_sub(struct timespec *ts1, const struct timespec *ts2, const
     }
 }
 
+/* Does a thread that is cancelled in a condition wait hold the mutex when its
+ * cleanup handlers run? Yes, but not while the program ends if the thread has
+ * none: nothing would let the mutex go again, and the other threads that wait
+ * with the same mutex, and with them the exit, would wait for it for ever. */
+static BOOL
+takes_mutex_again(const ThreadInfo *inf) {
+    return (BOOL) (!__pthread_exit_runs || inf == NULL || !IsMinListEmpty(&inf->cleanup));
+}
+
 static void CondWaitCleanupHandler(void *arg) {
     CondWaitCleanup *ctx = (CondWaitCleanup *) arg;
     ThreadInfo *inf = GetCurrentThreadInfo();
@@ -200,12 +209,8 @@ static void CondWaitCleanupHandler(void *arg) {
         ctx->timerio->io_Flags |= IOF_QUICK;
     }
 
-    /* POSIX: mutex must be re-acquired when cancelled during cond_wait.
-       Not when the process is ending: the thread ends with it, and with no
-       cleanup handler of the program left to run (__pthread_ended_by_exit())
-       nothing would let the mutex go again, so every other thread waiting
-       on the same mutex, and the exit with them, would wait for ever. */
-    if (!__pthread_exit_runs)
+    /* POSIX: mutex must be re-acquired when cancelled during cond_wait */
+    if (takes_mutex_again(inf))
         pthread_mutex_lock(ctx->mutex);
     ctx->mutex->incond--;
 }
@@ -406,10 +411,9 @@ _pthread_cond_timedwait_wake(pthread_cond_t *cond, pthread_mutex_t *mutex, clock
 
     /* A cancel may be pending from a time when cancellation was disabled, its
      * signal long taken: act on it here, with the mutex held, as for one that
-     * arrives during the wait. Not held when the process is ending (see
-     * CondWaitCleanupHandler()). */
+     * arrives during the wait (see takes_mutex_again()). */
     if (inf != NULL && inf->canceled && inf->cancelstate == PTHREAD_CANCEL_ENABLE) {
-        if (__pthread_exit_runs)
+        if (!takes_mutex_again(inf))
             pthread_mutex_unlock(mutex);
         pthread_testcancel();
     }
@@ -539,7 +543,7 @@ _pthread_cond_timedwait_wake(pthread_cond_t *cond, pthread_mutex_t *mutex, clock
     cleanup_ctx.mutex = mutex;
     cleanup_ctx.waiter = &waiter;
     cleanup_ctx.timerio = useTimerDevice ? (struct IORequest *) timerIO : NULL;
-    __pthread_cleanup_push_library(CondWaitCleanupHandler, &cleanup_ctx);
+    pthread_cleanup_push(CondWaitCleanupHandler, &cleanup_ctx);
 
     if (inf != NULL) {
         inf->cond = cond;
@@ -747,18 +751,8 @@ static void __pthread_exit_from_exit(void) {
         Signal((struct Task *) threads[0].task, SIGBREAKF_CTRL_C);
     if (inf == NULL || inf == &threads[0])
         return;
-    inf->called_exit = TRUE;
     pthread_exit(NULL);
     __pthread_leave_handler(inf);
-}
-
-/* Whether the thread ends because the program does: the exit ends the
- * program's threads (__pthread_exit_func()), or the thread called exit() or
- * _exit() itself. POSIX: the process ends with all its threads, without
- * running their cancellation cleanup handlers. */
-BOOL
-__pthread_ended_by_exit(ThreadInfo *inf) {
-    return (BOOL) (__pthread_exit_runs || inf->called_exit);
 }
 
 int __pthread_init_func(void) {

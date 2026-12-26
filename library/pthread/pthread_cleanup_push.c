@@ -37,8 +37,8 @@
 #include "common.h"
 #include "pthread.h"
 
-static void
-cleanup_push(void (*routine)(void *), void *arg, BOOL library) {
+void
+pthread_cleanup_push(void (*routine)(void *), void *arg) {
     ThreadInfo *inf;
     CleanupHandler *handler;
 
@@ -55,17 +55,5 @@ cleanup_push(void (*routine)(void *), void *arg, BOOL library) {
 
     handler->routine = routine;
     handler->arg = arg;
-    handler->library = library;
     AddTail((struct List *) &inf->cleanup, (struct Node *) handler);
-}
-
-void
-pthread_cleanup_push(void (*routine)(void *), void *arg) {
-    cleanup_push(routine, arg, FALSE);
-}
-
-/* A cleanup handler of the library's own (CleanupHandler.library) */
-void
-__pthread_cleanup_push_library(void (*routine)(void *), void *arg) {
-    cleanup_push(routine, arg, TRUE);
 }

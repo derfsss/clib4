@@ -69,7 +69,7 @@ pthread_barrier_wait(pthread_barrier_t *barrier) {
     pthread_mutex_lock(&barrier->lock);
 
     // wait until everyone exits the barrier
-    __pthread_cleanup_push_library(cancel_leaving, barrier);
+    pthread_cleanup_push(cancel_leaving, barrier);
     while (barrier->total_height > PTHREAD_BARRIER_FLAG)
         pthread_cond_wait(&barrier->breeched, &barrier->lock);
     pthread_cleanup_pop(0);
@@ -88,7 +88,7 @@ pthread_barrier_wait(pthread_barrier_t *barrier) {
         return PTHREAD_BARRIER_SERIAL_THREAD;
     } else {
         // wait until enough threads enter the barrier
-        __pthread_cleanup_push_library(cancel_entered, barrier);
+        pthread_cleanup_push(cancel_entered, barrier);
         while (barrier->total_height < PTHREAD_BARRIER_FLAG)
             pthread_cond_wait(&barrier->breeched, &barrier->lock);
         pthread_cleanup_pop(0);
