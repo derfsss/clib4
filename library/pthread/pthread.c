@@ -831,6 +831,8 @@ int __pthread_init_func(void) {
 /* How long they have to end by themselves before those left are ended together:
  * one that sleeps for a moment may still have a device request to finish. */
 #define EXIT_GRACE_MS     2000
+/* They are ended before that if all wait again, for this long, in the same calls. */
+#define EXIT_IDLE_MS      200
 
 /* Each thread still there: its slot, its name, and the signals it waits for. */
 static void
@@ -934,7 +936,8 @@ void __pthread_exit_func(void) {
     pthread_t i;
     ThreadInfo *inf;
     BOOL reported = FALSE;
-    struct timespec start;
+    struct timespec start, idle;
+    uint32 waits, last_waits = 0;
     struct DOSIFace *IDOS = _IDOS;
     SHOWMSG("[__pthread_exit_func :] Pthread __pthread_exit_func called.\n");
     
@@ -971,8 +974,15 @@ void __pthread_exit_func(void) {
      * keeps the processor busy. Every slot is looked at each time: a cleanup
      * handler can start a thread in one that was free. */
     clock_gettime(CLOCK_MONOTONIC, &start);
-    while (__pthread_any_left() && ms_since(&start) < EXIT_GRACE_MS)
+    idle = start;
+    while (__pthread_any_left() && ms_since(&start) < EXIT_GRACE_MS) {
+        if (!__pthread_all_idle(&waits) || waits != last_waits) {
+            last_waits = waits;
+            clock_gettime(CLOCK_MONOTONIC, &idle);
+        } else if (ms_since(&idle) >= EXIT_IDLE_MS)
+            break;
         Delay(1);
+    }
 
     __pthread_exit_ends = TRUE;
     __sync_synchronize();

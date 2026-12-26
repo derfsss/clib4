@@ -137,6 +137,7 @@ typedef struct {
 
 	/* For the end of the threads at exit, see below */
 	volatile BOOL waiting;         /* waits in the library */
+	BOOL waits_on;                 /* its next wait goes on with the last one */
 	pthread_cond_t *cond;          /* in a condition wait, with its waiter */
 	CondWaiter *cond_waiter;
 	BOOL runs_nothing;             /* ends without cleanup handlers and TLS destructors */
@@ -198,6 +199,10 @@ void MutexTaken(pthread_mutex_t *mutex, int wasMine);
  * condition wait or for a lock. Then none is left that could need a lock which
  * another one has, so it does not matter what they hold. Until then nothing
  * changes for them: each wait goes on, and returns, as at any other time.
+ *
+ * The cancel interrupts the call a thread waits in. If all that are left were
+ * cancelled so and wait again, and none does anything else for a moment, they
+ * have nothing to finish, and the rest of the time given is not waited for.
  */
 
 /* Set from the start of that, and while the exit waits for the threads left. */
@@ -218,6 +223,9 @@ void __pthread_cond_unlink(pthread_cond_t *cond, CondWaiter *waiter);
 /* The main thread's: is a thread left? The second one also ends them when they
  * all wait. */
 BOOL __pthread_any_left(void);
+/* Do all the threads left wait, cancelled by the exit? *waits changes when one
+ * of them begins another wait. */
+BOOL __pthread_all_idle(uint32 *waits);
 BOOL __pthread_exit_tick(void);
 void __pthread_exit_begins(void);
 void __pthread_exit_over(void);

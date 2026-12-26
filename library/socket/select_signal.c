@@ -993,7 +993,7 @@ int
 __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, struct timeval *timeout, ULONG *signal_mask_ptr) {
     BOOL cancel_pending = FALSE;
     uint32_t signals_caught = __CLIB4->__signals_caught;
-    BOOL ends = FALSE;
+    BOOL ends = FALSE, again = FALSE;
     fd_set *backup_socket_read_fds = NULL;
     fd_set *backup_socket_write_fds = NULL;
     fd_set *backup_socket_except_fds = NULL;
@@ -1455,7 +1455,7 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                  * of the loop so that data available on the very first iteration
                  * is returned without an unnecessary 1-tick wait. A pipe of
                  * ours that gets data or loses its writer ends the wait early. */
-                __thread_wait_f(__clib4, THREAD_WAITS);
+                __thread_waits_again_f(__clib4, &again);
                 select_waiter_wait(__clib4, &sw, backup_file_read_fds, total_file_fd, next_wait);
                 ends = (BOOL) __thread_wait_f(__clib4, THREAD_WAITED);
                 if (ends) {
@@ -1701,7 +1701,7 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
             /* Delay a tick to avoid busy-waiting. Placed at the end so that
              * data available on the first iteration is returned immediately.
              * A pipe of ours that gets data or loses its writer ends it early. */
-            __thread_wait_f(__clib4, THREAD_WAITS);
+            __thread_waits_again_f(__clib4, &again);
             select_waiter_wait(__clib4, &sw, backup_file_read_fds, total_file_fd, next_wait);
             ends = (BOOL) __thread_wait_f(__clib4, THREAD_WAITED);
             if (ends) {

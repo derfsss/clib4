@@ -179,12 +179,23 @@ __check_abort_f(struct _clib4 *__clib4) {
 #define THREAD_LEFT    4    /* is it one that the exit has not ended so far? */
 #define THREAD_CANCELLED 5  /* was it cancelled, with the signal that SIGALRM has too? */
 #define THREAD_EXIT_CANCEL 6 /* was it the exit that cancelled it? */
+#define THREAD_WAITS_ON 7    /* the next THREAD_WAITS goes on with the wait before it */
 
 CLIB4_INLINE int
 __thread_wait_f(struct _clib4 *__clib4, int op) {
 	int (*hook)(int) = __clib4->__thread_wait_hook;
 
 	return (hook != NULL && (struct Task *)__clib4->self != (IExec->FindTask)(NULL)) ? hook(op) : FALSE;
+}
+
+/* THREAD_WAITS in a call that waits a short time again and again. *again is
+ * FALSE before the first time. */
+CLIB4_INLINE void
+__thread_waits_again_f(struct _clib4 *__clib4, BOOL *again) {
+	if (*again)
+		__thread_wait_f(__clib4, THREAD_WAITS_ON);
+	*again = TRUE;
+	__thread_wait_f(__clib4, THREAD_WAITS);
 }
 
 /* At the end of a call that waited, where it holds nothing any more, and

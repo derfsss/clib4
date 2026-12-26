@@ -76,6 +76,8 @@ volatile BOOL __pthread_exit_runs = FALSE;
 
 /* Counts the waits that are over: did a thread run while the others were looked at? */
 static volatile uint32 exit_waits_over = 0;
+/* Counts the waits that began, but not those that go on with the last one */
+static volatile uint32 exit_waits_begun = 0;
 
 BOOL __pthread_library_is(UWORD version, UWORD revision) {
     const struct Library *lib = IClib4 != NULL ? (const struct Library *) IClib4->Data.LibBase : NULL;
@@ -94,8 +96,12 @@ static BOOL is_left(const ThreadInfo *inf) {
 }
 
 void __pthread_wait_begin(ThreadInfo *inf) {
-    if (is_left(inf))
-        inf->waiting = TRUE;
+    if (!is_left(inf))
+        return;
+    if (!inf->waits_on)
+        __sync_fetch_and_add(&exit_waits_begun, 1);
+    inf->waits_on = FALSE;
+    inf->waiting = TRUE;
 }
 
 BOOL __pthread_wait_over(void) {
@@ -158,6 +164,26 @@ BOOL __pthread_any_left(void) {
     look_at_threads(&left);
     MutexRelease(thread_sem);
     return (BOOL) (left != 0);
+}
+
+BOOL __pthread_all_idle(uint32 *waits) {
+    BOOL idle;
+    int i, left;
+
+    MutexObtain(thread_sem);
+    idle = (BOOL) (look_at_threads(&left) != THREADS_RUN);
+    for (i = PTHREAD_FIRST_THREAD_SLOT; idle && i < PTHREAD_THREADS_MAX; i++) {
+        const ThreadInfo *inf = &threads[i];
+
+        /* One that disabled cancellation was not interrupted, and one that a
+         * cleanup handler started was not cancelled: they get all of the time */
+        if (inf->task != NULL && inf->status != THREAD_STATE_IDLE &&
+            (!inf->canceled || inf->cancelstate != PTHREAD_CANCEL_ENABLE))
+            idle = FALSE;
+    }
+    *waits = __sync_fetch_and_add(&exit_waits_begun, 0);
+    MutexRelease(thread_sem);
+    return idle;
 }
 
 BOOL __pthread_exit_tick(void) {
@@ -241,6 +267,9 @@ int __pthread_thread_wait(int op) {
             break;
         case THREAD_EXIT_CANCEL:
             return inf->exit_canceled;
+        case THREAD_WAITS_ON:
+            inf->waits_on = TRUE;
+            break;
         case THREAD_LEFT:
             return __pthread_exit_ends;
         default:

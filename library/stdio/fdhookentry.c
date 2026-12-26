@@ -120,6 +120,7 @@ write_blocking_pipe(struct _clib4 *__clib4, BPTR file, const char *data, LONG si
                     uint32_t interrupting, int *error, BOOL *interrupted) {
     int busy_ticks = 0;
     int64_t done = 0;
+    BOOL again = FALSE;
     LONG n;
     int32 r;
 
@@ -161,7 +162,7 @@ write_blocking_pipe(struct _clib4 *__clib4, BPTR file, const char *data, LONG si
         }
 
         /* Full: wait a tick for the reader */
-        __thread_wait_f(__clib4, THREAD_WAITS);
+        __thread_waits_again_f(__clib4, &again);
         Delay(1);
 
         /* A thread that the exit ends does so in fd_hook_once(), which lets go
@@ -426,7 +427,7 @@ fd_hook_once(struct _clib4 *__clib4, struct fd *fd, struct file_action_message *
                            mode here and is put back afterwards. */
                         int32 mode = SetBlockingMode(file, SBM_NON_BLOCKING);
                         BOOL restore_mode = (mode != 0 && mode != -1);
-                        BOOL nothing;
+                        BOOL nothing, again = FALSE;
 
                         while (1) {
                             result = (int64_t) Read(file, (APTR)fam->fam_Data, (LONG)fam->fam_Size);
@@ -438,7 +439,7 @@ fd_hook_once(struct _clib4 *__clib4, struct fd *fd, struct file_action_message *
                                 break;
                             }
                             /* result < 0: no data yet — wait 50 ms then retry */
-                            __thread_wait_f(__clib4, THREAD_WAITS);
+                            __thread_waits_again_f(__clib4, &again);
                             nothing = (BOOL) (WaitForChar(file, 50000) == DOSFALSE);
                             if (!nothing)
                                 __thread_wait_f(__clib4, THREAD_WAITED);
