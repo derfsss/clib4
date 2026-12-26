@@ -51,16 +51,11 @@ _exit(int return_code) {
     D(("%d %d\n", __clib4->processId, GetPID(NULL, GPID_PROCESS)));
     if (__clib4->processId != (pid_t) GetPID(NULL, GPID_PROCESS)) {
         SHOWMSG("NOT IN MAIN TASK");
-        /* The main process is already leaving and ending the other threads
-         * (struct _clib4's __end_thread_at_exit): the process ends with
-         * the main process's exit value, so this thread only ends. Asking
-         * the main process to leave again would send it through its exit
-         * path a second time, after that path has finished. The hook
-         * returns for a thread that is already ending (exit() in one of its
-         * cleanup handlers) and for a task that is not a pthread; those go
-         * on below as before. */
-        if (__clib4->__end_thread_at_exit != NULL)
-            __clib4->__end_thread_at_exit();
+        /* The main process is already leaving: the process ends with its exit
+         * value, so this thread only ends. Asking the main process to leave
+         * again would send it through its exit path a second time, after
+         * that path has finished. */
+        __thread_wait_f(__clib4, THREAD_EXITS);
 
         /* We are NOT in the main task, and the process ends as a whole
          * (POSIX: _exit() terminates the process, whichever thread calls

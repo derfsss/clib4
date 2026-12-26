@@ -47,14 +47,14 @@ __send_r(struct _clib4 *__clib4, int sockfd, const void *buff, size_t nbytes, in
        does not end the call (see __restart_after_thread_signals()). */
     do {
         __clear_signal_wake_f(__clib4);
+        __thread_wait_f(__clib4, THREAD_WAITS);
         result = __send(fd->fd_Socket, (void *) buff, (LONG) nbytes, flags);
     } while (__restart_after_thread_signals(__clib4, result));
 
 out:
 
+    __thread_waited_f(__clib4);
     __check_abort_f(__clib4);
-
-    __check_thread_end_f(__clib4, (BOOL) (result < 0 && __get_errno() == EINTR));
 
     RETURN(result);
     return (result);

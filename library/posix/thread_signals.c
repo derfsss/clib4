@@ -38,6 +38,10 @@ __run_thread_signals(struct _clib4 *__clib4) {
     if (pending == 0)
         return __THREAD_SIGNALS_NONE;
 
+    /* The caller waits no more while a handler runs, and says so again before
+     * it goes on waiting */
+    __thread_wait_f(__clib4, THREAD_WAITED);
+
     for (sig = 1; pending != 0 && sig < NSIG; sig++) {
         if ((pending & (1U << sig)) != 0) {
             pending &= ~(1U << sig);

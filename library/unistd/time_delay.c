@@ -34,6 +34,7 @@ __time_delay(ULONG timercmd, struct timeval *tv, BOOL *by_alarm, BOOL *by_break,
     struct MsgPort *messagePort;
     struct TimeRequest *timeRequest;
     uint32 signals = 0;
+    BOOL ends;
 
     DECLARE_TIMEZONEBASE_R(__clib4);
 
@@ -94,6 +95,7 @@ __time_delay(ULONG timercmd, struct timeval *tv, BOOL *by_alarm, BOOL *by_break,
             break;
         }
 
+        __thread_wait_f(__clib4, THREAD_WAITS);
         signals = Wait(wait_mask);
         /* A handler that ran ends the delay with EINTR. A wake with no
            signal pending, or one that is ignored or blocked, does not. */
@@ -124,6 +126,7 @@ __time_delay(ULONG timercmd, struct timeval *tv, BOOL *by_alarm, BOOL *by_break,
         AbortIO((struct IORequest *) timeRequest);  /* break it */
     }
     WaitIO((struct IORequest *) timeRequest);
+    ends = (BOOL) __thread_wait_f(__clib4, THREAD_WAITED);
 
     /* Leave a wake raise() sent the main task for its next blocking socket
        call (__signal_wake_pending) as it was. */
@@ -156,12 +159,14 @@ __time_delay(ULONG timercmd, struct timeval *tv, BOOL *by_alarm, BOOL *by_break,
     FreeSysObject(ASOT_IOREQUEST, timeRequest);
     FreeSysObject(ASOT_PORT, messagePort);
 
+    if (ends)
+        __thread_wait_f(__clib4, THREAD_ENDS);
+
     /* Its handler runs now that the timer request is done with */
     if (result == EINTR && alarm_wake == __ALARM_WAKE_NONE) {
         __kill_deliver(__clib4, 0, TRUE);
         __set_errno_r(__clib4, EINTR);
     }
-    __check_thread_end_f(__clib4, (BOOL) (result != 0 || (signals & SIGBREAKF_CTRL_C) != 0));
     if (cancel_point)
         __testcancel_f(__clib4);
 

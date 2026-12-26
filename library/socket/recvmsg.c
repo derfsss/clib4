@@ -41,14 +41,14 @@ recvmsg(int sockfd, struct msghdr *msg, int flags) {
        does not end the call (see __restart_after_thread_signals()). */
     do {
         __clear_signal_wake_f(__clib4);
+        __thread_wait_f(__clib4, THREAD_WAITS);
         result = __recvmsg(fd->fd_Socket, msg, flags);
     } while (__restart_after_thread_signals(__clib4, result));
 
 out:
 
+    __thread_waited_f(__clib4);
     __check_abort_f(__clib4);
-
-    __check_thread_end_f(__clib4, (BOOL) (result < 0 && __get_errno() == EINTR));
 
     RETURN(result);
     return (result);

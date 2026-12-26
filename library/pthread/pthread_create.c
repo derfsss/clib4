@@ -45,14 +45,6 @@ extern struct Interface *IClib4;      /* clib4.library's main interface, as the 
 #define START_THREAD_VERSION    2
 #define START_THREAD_REVISION   7
 
-/* An older clib4.library has no vector there: the call would jump through what follows its vector table. */
-static BOOL
-library_starts_threads(void) {
-    const struct Library *lib = IClib4 != NULL ? (const struct Library *) IClib4->Data.LibBase : NULL;
-
-    return lib != NULL && (lib->lib_Version > START_THREAD_VERSION ||
-                           (lib->lib_Version == START_THREAD_VERSION && lib->lib_Revision >= START_THREAD_REVISION));
-}
 
 /*
  * __clib4_swapcall(self, swapfn, sss, body, arg): swapfn(self, sss), the
@@ -231,7 +223,8 @@ ThreadBody(ThreadInfo *inf) {
 
     D(("StarterFunc: thread %s returned from start function\n", inf->name));
 
-    volatile int keyFound = TRUE;
+    /* None if the exit ended it with all the others: as in pthread_exit() */
+    volatile int keyFound = !inf->runs_nothing;
 
     // destroy all non-NULL TLS key values
     // since the destructors can set the keys themselves, we have to do multiple iterations
@@ -631,8 +624,9 @@ pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(voi
         };
 
         /* An older library: started here, in no thread group and with a current directory of its own;
-         * that library's own search still finds the thread. */
-        if (library_starts_threads())
+         * that library's own search still finds the thread. An older one has no vector there: the call would
+         * jump through what follows its vector table. */
+        if (__pthread_library_is(START_THREAD_VERSION, START_THREAD_REVISION))
             /* Through the interface, not libc.a's stub: a program may link another libc.a. */
             inf->task = (struct Process *)((struct Clib4IFace *) IClib4)->__reap_start_thread((APTR)StarterFunc, tags);
         else

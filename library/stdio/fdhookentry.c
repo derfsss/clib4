@@ -161,9 +161,12 @@ write_blocking_pipe(struct _clib4 *__clib4, BPTR file, const char *data, LONG si
         }
 
         /* Full: wait a tick for the reader */
+        __thread_wait_f(__clib4, THREAD_WAITS);
         Delay(1);
 
-        if (pipe_wait_interrupted(__clib4, interrupting)) {
+        /* A thread that the exit ends does so in fd_hook_once(), which lets go
+           of the descriptor first */
+        if (__thread_wait_f(__clib4, THREAD_WAITED) || pipe_wait_interrupted(__clib4, interrupting)) {
             (*interrupted) = TRUE;
             if (done == 0) {
                 (*error) = EINTR;
@@ -423,6 +426,7 @@ fd_hook_once(struct _clib4 *__clib4, struct fd *fd, struct file_action_message *
                            mode here and is put back afterwards. */
                         int32 mode = SetBlockingMode(file, SBM_NON_BLOCKING);
                         BOOL restore_mode = (mode != 0 && mode != -1);
+                        BOOL nothing;
 
                         while (1) {
                             result = (int64_t) Read(file, (APTR)fam->fam_Data, (LONG)fam->fam_Size);
@@ -434,7 +438,11 @@ fd_hook_once(struct _clib4 *__clib4, struct fd *fd, struct file_action_message *
                                 break;
                             }
                             /* result < 0: no data yet — wait 50 ms then retry */
-                            if (WaitForChar(file, 50000) == DOSFALSE) {
+                            __thread_wait_f(__clib4, THREAD_WAITS);
+                            nothing = (BOOL) (WaitForChar(file, 50000) == DOSFALSE);
+                            if (!nothing)
+                                __thread_wait_f(__clib4, THREAD_WAITED);
+                            if (nothing) {
                                 /* Still nothing. Let go of the descriptor for a tick,
                                    so that other threads can use it meanwhile
                                    (fcntl(), fstat(), aio_cancel(), close()): a reader
@@ -449,8 +457,7 @@ fd_hook_once(struct _clib4 *__clib4, struct fd *fd, struct file_action_message *
                                 /* The program is ending and this is one of its
                                    threads: it ends (below, holding no lock)
                                    instead of waiting for data that may never come. */
-                                if (__clib4->__end_thread_at_exit != NULL &&
-                                    (struct Task *) __clib4->self != FindTask(NULL)) {
+                                if (__thread_wait_f(__clib4, THREAD_WAITED)) {
                                     thread_ending = TRUE;
                                     fam->fam_Error = EINTR;
                                     result = EOF;
@@ -1214,8 +1221,8 @@ out:
     if (fam->fam_Action == file_action_close)
         __stdio_unlock(__clib4);
 
-    if (thread_ending)
-        __check_thread_end_f(__clib4, TRUE);
+    if (thread_ending || (*interrupted))
+        __thread_waited_f(__clib4);
 
     if (cancel_pending && __clib4->__thread_testcancel_hook != NULL)
         __clib4->__thread_testcancel_hook();

@@ -19,9 +19,8 @@ int pause(void) {
 	__alarm_wait_begin(__clib4);
 	signals = 0;
 	/* After the clear, so that a request whose break came just before it is
-	   not lost: the end of this thread while the program exits, or exit()
-	   on another thread or in a SIGALRM handler */
-	__check_thread_end_f(__clib4, TRUE);
+	   not lost: a cancel, or exit() on another thread or in a SIGALRM
+	   handler */
 	__testcancel_f(__clib4);
 	if (__clib4->__exit_requested && (struct Task *) __clib4->self == FindTask(NULL)) {
 		__clib4->__exit_requested = FALSE;
@@ -34,8 +33,9 @@ int pause(void) {
 
 		/* __SIGNAL_WAKE: a signal sent to this thread with pthread_kill().
 		   It ends the wait only if a handler ran. */
+		__thread_wait_f(__clib4, THREAD_WAITS);
 		signals = Wait(wait_mask | __SIGNAL_WAKE);
-		__check_thread_end_f(__clib4, TRUE);
+		__thread_waited_f(__clib4);
 		__testcancel_f(__clib4);
 		if ((signals & __SIGNAL_WAKE) != 0 && __deliver_thread_signals(__clib4))
 			break;

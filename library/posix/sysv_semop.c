@@ -179,7 +179,10 @@ redo:
             waited = TRUE;
             goto redo;
         }
+        /* The break of an exit that ends this thread is seen by the next look */
+        __thread_wait_f(__CLIB4, THREAD_WAITS);
         Delay(1);
+        __thread_wait_f(__CLIB4, THREAD_WAITED);
         clock_gettime(CLOCK_MONOTONIC, &now);
         if (now.tv_sec > deadline.tv_sec ||
             (now.tv_sec == deadline.tv_sec && now.tv_nsec >= deadline.tv_nsec))

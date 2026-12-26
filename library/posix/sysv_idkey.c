@@ -446,7 +446,13 @@ WaitList(struct WProc *wp) {
         why = ipc_interrupt(__clib4, 0);
         if (why != IPC_WAIT_WOKEN)
             break;
+        __thread_wait_f(__clib4, THREAD_WAITS);
         signals = Wait(mask);
+        if (__thread_wait_f(__clib4, THREAD_WAITED)) {
+            /* The exit ends this thread, in IPCWaitInterrupted() */
+            why = IPC_WAIT_BREAK;
+            break;
+        }
         /* An interruption first: a wake that came with it is not lost to
          * anyone (WakeList() wakes all), and the call looks again unless a
          * handler ran. */
@@ -513,8 +519,8 @@ IPCWaitInterrupted(int why) {
             interrupted = __deliver_thread_signals(__clib4) || __take_signal_wake_f(__clib4);
             break;
         case IPC_WAIT_BREAK:
-            /* The exit ends the program's other threads with ^C: one ends here */
-            __check_thread_end_f(__clib4, TRUE);
+            /* The exit ends the threads that wait with ^C: one ends here */
+            __thread_waited_f(__clib4);
             /* Left set for the break check, which raises SIGINT (or ends the
              * program for an exit on another thread) */
             SetSignal(SIGBREAKF_CTRL_C, SIGBREAKF_CTRL_C);

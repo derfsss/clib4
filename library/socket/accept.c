@@ -58,6 +58,7 @@ accept_with_flags(int sockfd, struct sockaddr *cliaddr, socklen_t *addrlen, int 
        does not end the call (see __restart_after_thread_signals()). */
     do {
         __clear_signal_wake_f(__clib4);
+        __thread_wait_f(__clib4, THREAD_WAITS);
         new_socket_fd = __accept(socket_fd, cliaddr, addrlen);
     } while (__restart_after_thread_signals(__clib4, new_socket_fd));
     if (new_socket_fd < 0) {
@@ -146,9 +147,8 @@ out:
 
     __delete_mutex(lock);
 
+    __thread_waited_f(__clib4);
     __check_abort_f(__clib4);
-
-    __check_thread_end_f(__clib4, (BOOL) (result < 0 && __get_errno() == EINTR));
 
     RETURN(result);
     return (result);

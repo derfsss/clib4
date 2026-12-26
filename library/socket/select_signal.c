@@ -993,7 +993,7 @@ int
 __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, struct timeval *timeout, ULONG *signal_mask_ptr) {
     BOOL cancel_pending = FALSE;
     uint32_t signals_caught = __CLIB4->__signals_caught;
-    BOOL end_pending = FALSE;
+    BOOL ends = FALSE;
     fd_set *backup_socket_read_fds = NULL;
     fd_set *backup_socket_write_fds = NULL;
     fd_set *backup_socket_except_fds = NULL;
@@ -1450,23 +1450,18 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                 if (next_wait == 0)
                     break;
 
-                /* The exit ends the program's threads: this one too, whatever its
-                   cancel state, after the sets are freed. Only here, where nothing
-                   is ready and the call would wait, so that a call that has its
-                   answer returns it. */
-                if (__thread_end_pending_f(__clib4)) {
-                    end_pending = TRUE;
-                    __set_errno_r(__clib4, EINTR);
-                    result = -1;
-                    break;
-                }
-
                 /* No I/O ready yet. Delay a tick to avoid busy-waiting, restore
                  * the sets and retry. Delay is placed here rather than at the top
                  * of the loop so that data available on the very first iteration
                  * is returned without an unnecessary 1-tick wait. A pipe of
                  * ours that gets data or loses its writer ends the wait early. */
+                __thread_wait_f(__clib4, THREAD_WAITS);
                 select_waiter_wait(__clib4, &sw, backup_file_read_fds, total_file_fd, next_wait);
+                ends = (BOOL) __thread_wait_f(__clib4, THREAD_WAITED);
+                if (ends) {
+                    result = -1;
+                    break;
+                }
 
                 copy_fd_set(socket_read_fds, backup_socket_read_fds, num_socket_used);
                 copy_fd_set(socket_write_fds, backup_socket_write_fds, num_socket_used);
@@ -1501,7 +1496,13 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                 result = -1;
                 break_mask = 0;
             } else {
+                __thread_wait_f(__clib4, THREAD_WAITS);
                 result = __WaitSelect(total_socket_fd, socket_read_fds, socket_write_fds, socket_except_fds, (struct timeval *) timeout, &break_mask);
+                ends = (BOOL) __thread_wait_f(__clib4, THREAD_WAITED);
+                if (ends) {
+                    result = -1;
+                    goto out;
+                }
                 if (result < 0 && __get_errno() == EINTR && __interrupted_by_signal(__clib4)) {
                     /* A caught signal interrupted the wait (__SIGNAL_WAKE): EINTR stands. */
                     SHOWMSG("interrupted by a caught signal");
@@ -1509,9 +1510,6 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                 } else if ((result < 0 && __get_errno() == EINTR) || FLAG_IS_SET(break_mask, __clib4->__break_signal_mask)) {
                     SetSignal(__clib4->__break_signal_mask, __clib4->__break_signal_mask);
                     handled = select_check_abort(__clib4, &sw, backup_file_read_fds, total_file_fd);
-                    /* The exit's break, with nothing ready: this thread ends at out */
-                    if (result <= 0 && __thread_end_pending_f(__clib4))
-                        end_pending = TRUE;
                 }
                 if (!handled && kill_wake != 0 && (break_mask & kill_wake) != 0)
                     handled = __kill_deliver(__clib4, 0, TRUE);
@@ -1700,21 +1698,16 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
             if (next_wait == 0)
                 break;
 
-            /* The exit ends the program's threads: this one too, whatever its
-               cancel state, after the sets are freed. Only here, where nothing
-               is ready and the call would wait, so that a call that has its
-               answer returns it. */
-            if (__thread_end_pending_f(__clib4)) {
-                end_pending = TRUE;
-                __set_errno_r(__clib4, EINTR);
-                result = -1;
-                break;
-            }
-
             /* Delay a tick to avoid busy-waiting. Placed at the end so that
              * data available on the first iteration is returned immediately.
              * A pipe of ours that gets data or loses its writer ends it early. */
+            __thread_wait_f(__clib4, THREAD_WAITS);
             select_waiter_wait(__clib4, &sw, backup_file_read_fds, total_file_fd, next_wait);
+            ends = (BOOL) __thread_wait_f(__clib4, THREAD_WAITED);
+            if (ends) {
+                result = -1;
+                break;
+            }
 
             copy_fd_set(file_read_fds, backup_file_read_fds, num_file_used);
             copy_fd_set(file_write_fds, backup_file_write_fds, num_file_used);
@@ -1776,10 +1769,11 @@ out:
     free_fd_set(__clib4, backup_file_read_fds);
     free_fd_set(__clib4, backup_file_write_fds);
 
+    if (ends)
+        __thread_wait_f(__clib4, THREAD_ENDS);
     /* A cancelled thread ends here, with nothing left allocated. */
     if (cancel_pending && __clib4->__thread_testcancel_hook != NULL)
         __clib4->__thread_testcancel_hook();
-    __check_thread_end_f(__clib4, (BOOL) (end_pending || (result < 0 && __get_errno() == EINTR)));
 
 #ifdef SOCKET_DEBUG
     RETURN(result);

@@ -847,13 +847,13 @@ struct _clib4 {
     uint32_t __random_state[32];
 
 
-    /* Set by libpthread while the exit ends the program's other threads
-     * (__pthread_exit_func), NULL otherwise. A thread other than the main
-     * one that comes back from a blocking call into the library calls it
-     * through __check_thread_end_f() and ends there, as a cancelled thread,
-     * instead of returning into a program that is ending. Kept last so that
-     * no existing field changes offset. */
-    void (*__end_thread_at_exit)(void);
+    /* The calls into the library in which a thread can wait for long tell
+     * libpthread, which sets this at its start, when such a wait begins and
+     * when it is over (THREAD_*, stdlib_protos.h). That way the exit knows when
+     * all the threads that are left wait, and can end them there. Without
+     * libpthread it stays NULL. Kept last so that no existing field changes
+     * offset. */
+    int (*__thread_wait_hook)(int op);
     volatile uint32_t __signals_interrupting;
 
     /* Where usergroup.library writes its errno (UGT_ERRNOLPTR). The library

@@ -259,7 +259,7 @@ struct outer_program {
     uint64 (*cpu_threads_hook)(void);
     uint32_t (*thread_take_signals_hook)(void);
     int *(*thread_sigmask_hook)(void);
-    void (*end_thread_at_exit)(void);
+    int (*thread_wait_hook)(int op);
     /* What call_main() releases at the end, and the translations, which are mmap()ed files */
     struct mmap_record *mmap_records;
     struct mofile_s *g_mofile;
@@ -334,7 +334,7 @@ outer_program_save(struct _clib4 *__clib4) {
     op->cpu_threads_hook = __clib4->__cpu_threads_hook;
     op->thread_take_signals_hook = __clib4->__thread_take_signals_hook;
     op->thread_sigmask_hook = __clib4->__thread_sigmask_hook;
-    op->end_thread_at_exit = __clib4->__end_thread_at_exit;
+    op->thread_wait_hook = __clib4->__thread_wait_hook;
 
     op->g_mofile = __clib4->g_mofile;
     __memory_lock(__clib4);
@@ -386,7 +386,7 @@ outer_program_restore(struct _clib4 *__clib4, struct outer_program *op) {
     __clib4->__cpu_threads_hook = op->cpu_threads_hook;
     __clib4->__thread_take_signals_hook = op->thread_take_signals_hook;
     __clib4->__thread_sigmask_hook = op->thread_sigmask_hook;
-    __clib4->__end_thread_at_exit = op->end_thread_at_exit;
+    __clib4->__thread_wait_hook = op->thread_wait_hook;
 
     /* A thread of the outer program may have mapped something just now. */
     __memory_lock(__clib4);
