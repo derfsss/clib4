@@ -239,6 +239,8 @@ int __pthread_thread_wait(int op) {
         case THREAD_ENDS:
             __pthread_end_now(inf);
             break;
+        case THREAD_EXIT_CANCEL:
+            return inf->exit_canceled;
         case THREAD_LEFT:
             return __pthread_exit_ends;
         default:

@@ -959,9 +959,13 @@ void __pthread_exit_func(void) {
     threads[0].cancelstate = PTHREAD_CANCEL_DISABLE;
     for (i = PTHREAD_FIRST_THREAD_SLOT; i < PTHREAD_THREADS_MAX; i++) {
         inf = &threads[i];
+        MutexObtain(thread_sem);
         if (inf->status != THREAD_STATE_IDLE && inf->task != NULL) {
+            if (!inf->canceled)
+                inf->exit_canceled = TRUE;
             pthread_cancel(PTHREAD_SLOT_TO_ID(i));
         }
+        MutexRelease(thread_sem);
     }
     /* By the clock, as a Delay(1) takes far longer than a tick while a thread
      * keeps the processor busy. Every slot is looked at each time: a cleanup

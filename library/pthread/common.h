@@ -140,6 +140,7 @@ typedef struct {
 	pthread_cond_t *cond;          /* in a condition wait, with its waiter */
 	CondWaiter *cond_waiter;
 	BOOL runs_nothing;             /* ends without cleanup handlers and TLS destructors */
+	BOOL exit_canceled;            /* canceled by the exit, not by the program */
 
 	/* A caller-given stack: the StackSwap structure, kept here and not on the stack it swaps away from */
 	struct StackSwapStruct swap;

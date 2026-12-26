@@ -466,8 +466,7 @@ fd_hook_once(struct _clib4 *__clib4, struct fd *fd, struct file_action_message *
                                 }
                                 /* read() is a cancellation point: a pending
                                    cancellation is acted on below, holding no lock. */
-                                if (__clib4->__thread_cancel_pending_hook != NULL &&
-                                    __clib4->__thread_cancel_pending_hook()) {
+                                if (__cancel_pending_f(__clib4)) {
                                     cancel_pending = TRUE;
                                     fam->fam_Error = EINTR;
                                     result = EOF;

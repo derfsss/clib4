@@ -178,6 +178,7 @@ __check_abort_f(struct _clib4 *__clib4) {
 #define THREAD_EXITS   3    /* called exit(): while the main thread does as well, does not return */
 #define THREAD_LEFT    4    /* is it one that the exit has not ended so far? */
 #define THREAD_CANCELLED 5  /* was it cancelled, with the signal that SIGALRM has too? */
+#define THREAD_EXIT_CANCEL 6 /* was it the exit that cancelled it? */
 
 CLIB4_INLINE int
 __thread_wait_f(struct _clib4 *__clib4, int op) {
@@ -225,11 +226,16 @@ __take_signal_wake_f(struct _clib4 *__clib4) {
 	return FALSE;
 }
 
-/* Does the calling thread have a cancellation pending that it would act on? */
+/* Does the calling thread have a cancellation pending that it would act on in
+ * a sleep, pause(), a message queue call or a pipe read? The exit's own cancel
+ * does not count: the thread may hold a semaphore of the program that another
+ * one waits for, and is to let go of it after the call. If nothing comes of
+ * it, the exit ends the thread once all of them wait. */
 CLIB4_INLINE BOOL
 __cancel_pending_f(struct _clib4 *__clib4) {
 	return (BOOL)(__clib4->__thread_cancel_pending_hook != NULL &&
-		__clib4->__thread_cancel_pending_hook() != 0);
+		__clib4->__thread_cancel_pending_hook() != 0 &&
+		!__thread_wait_f(__clib4, THREAD_EXIT_CANCEL));
 }
 
 /* A cancellation point: ends the calling thread if a cancellation is pending
