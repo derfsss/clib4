@@ -41,9 +41,7 @@ spawnvpe(
     struct _clib4 *__clib4 = __CLIB4;
     struct Task *me = (struct Task *) __clib4->self;
     BPTR seglist;
-    char **saved_env = NULL;
-    int env_count = 0;
-    BOOL env_modified = FALSE;
+    char *child_env = NULL;
     char *fd_inherit = NULL;
     struct spawnData *data = NULL;
 
@@ -171,54 +169,14 @@ spawnvpe(
         iofh[2] = Open("NIL:", MODE_OLDFILE);
     }
 
-	/* If deltaenv is provided, temporarily set environment variables
-	* so that NP_CopyVars (default TRUE) will copy them to the child process */
-	if (deltaenv != NULL) {
-		D(("Setting environment variables from deltaenv\n"));
-
-		/* Count environment variables */
-		while (deltaenv[env_count] != NULL) {
-			env_count++;
-		}
-
-		if (env_count > 0) {
-			/* Allocate space to save old environment values */
-			saved_env = (char **) malloc(env_count * sizeof(char *));
-			if (saved_env != NULL) {
-				/* Set each environment variable, saving old values */
-				for (int i = 0; i < env_count; i++) {
-					saved_env[i] = NULL;
-
-					char *env_copy = strdup(deltaenv[i]);
-					if (env_copy) {
-						char *eq = strchr(env_copy, '=');
-						if (eq) {
-							*eq = '\0';
-							char *name = env_copy;
-							char *value = eq + 1;
-
-							/* Save old value if it exists */
-							saved_env[i] = get_local_var_copy(name);
-
-                            D(("Setting env: %s=%s\n", name, value));
-							SetVar(name, value, -1, GVF_LOCAL_ONLY);
-							env_modified = TRUE;
-						}
-						free(env_copy);
-                        env_copy = NULL;
-					}
-				}
-			}
-		}
-	}
-
-
     D(("(*)Calling SystemTags.\n"));
 
     fd_inherit = build_fd_inherit_spec(__clib4, fhin, fhout, fherr);
 
     data = AllocVecTags(sizeof(*data), AVT_Type, MEMF_SHARED, TAG_DONE);
-    if (data == NULL) {
+    if (data == NULL || !build_child_env(deltaenv, &child_env)) {
+        if (data != NULL)
+            FreeVec(data);
         if (fd_inherit != NULL)
             FreeVec(fd_inherit);
         for (int i = 0; i < 3; i++) {
@@ -236,6 +194,7 @@ spawnvpe(
     data->parentTask = FindTask(NULL);
     data->parentUuid[0] = '\0';
     data->fdInherit = fd_inherit;
+    data->env = child_env;
     data->freeData = TRUE;
     if (__CLIB4->uuid)
         strncpy(data->parentUuid, __CLIB4->uuid, UUID4_LEN);
@@ -264,6 +223,8 @@ spawnvpe(
                 close_fd_inherit_spec_handles(data->fdInherit);
             if (data->fdInherit != NULL)
                 FreeVec(data->fdInherit);
+            if (data->env != NULL)
+                FreeVec(data->env);
             FreeVec(data);
             data = NULL;
         }
@@ -293,35 +254,6 @@ spawnvpe(
         /* Pipe write ends the child got: lets select()/poll() see end-of-file */
         __note_pipe_writer_child(__clib4, (uint32) pid, fhin, fhout, fherr, TRUE);
     }
-
-	/* Restore environment variables if we modified them */
-	if (env_modified && saved_env != NULL) {
-		D(("Restoring environment variables\n"));
-
-		for (int i = 0; i < env_count; i++) {
-			if (deltaenv[i] != NULL) {
-				char *env_copy = strdup(deltaenv[i]);
-				if (env_copy) {
-					char *eq = strchr(env_copy, '=');
-					if (eq) {
-						*eq = '\0';
-						char *name = env_copy;
-
-						DeleteVar(name, GVF_LOCAL_ONLY);
-						if (saved_env[i] != NULL) {
-							SetVar(name, saved_env[i], -1, GVF_LOCAL_ONLY);
-							free(saved_env[i]);
-                            saved_env[i] = NULL;
-						}
-					}
-                    free(env_copy);
-                    env_copy = NULL;
-                }
-            }
-        }
-		free(saved_env);
-        saved_env = NULL;
-	}
 
     free(full_command);
     full_command = NULL;

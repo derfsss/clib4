@@ -69,9 +69,7 @@ spawnvpe_fork(
     size_t parameter_string_len = 0;
     struct _clib4 *__clib4 = __CLIB4;
     struct Process *child_proc = NULL;
-    char **saved_env = NULL;
-    int env_count = 0;
-    BOOL env_modified = FALSE;
+    char *child_env = NULL;
     BPTR seglist = BZERO;
 	BPTR progdirLock = BZERO;
 	struct Task *thisTask = FindTask(NULL);
@@ -199,6 +197,11 @@ spawnvpe_fork(
      * This is the key difference from spawnvpe - the handles remain open
      * and shared with the parent process, just like fork() */
 
+    if (!build_child_env(deltaenv, &child_env)) {
+        __set_errno(ENOMEM);
+        goto cleanup;
+    }
+
     if (fhin >= 0) {
         err = __get_default_file(fhin, &fh);
         if (err) {
@@ -260,50 +263,6 @@ spawnvpe_fork(
         }
     }
 
-    /* Set environment variables if provided */
-    if (deltaenv != NULL) {
-        D(("Setting environment variables from deltaenv\n"));
-
-        /* Count with safety limit */
-        while (env_count < 1000 && deltaenv[env_count] != NULL) {
-            if ((uintptr_t)deltaenv[env_count] < 0x1000) {
-                D(("WARNING: deltaenv[%d] has invalid pointer, stopping\n", env_count));
-                break;
-            }
-            env_count++;
-        }
-
-        if (env_count > 0) {
-            saved_env = (char **) malloc(env_count * sizeof(char *));
-            if (saved_env != NULL) {
-                memset(saved_env, 0, env_count * sizeof(char *));
-
-                for (int i = 0; i < env_count; i++) {
-                    if (deltaenv[i] == NULL || (uintptr_t)deltaenv[i] < 0x1000)
-                        continue;
-
-                    char *env_copy = strdup(deltaenv[i]);
-                    if (env_copy == NULL)
-                        continue;
-
-                    char *eq = strchr(env_copy, '=');
-                    if (eq) {
-                        *eq = '\0';
-                        char *var_name = env_copy;
-                        char *value = eq + 1;
-
-                        saved_env[i] = get_local_var_copy(var_name);
-
-                        D(("Setting env: %s=%s\n", var_name, value));
-                        SetVar(var_name, value, -1, GVF_LOCAL_ONLY);
-                        env_modified = TRUE;
-                    }
-                    free(env_copy);
-                }
-            }
-        }
-    }
-
     /* Create the new process using CreateNewProcTags for more control */
     char process_name[32];
     snprintf(process_name, sizeof(process_name) - 1, "Forked Process #%d", __clib4->__children);
@@ -341,7 +300,7 @@ spawnvpe_fork(
     }
 
     D(("Closed %d file descriptors with FD_CLOEXEC before exec\n", num_closed));
-    struct spawnData data = { getgid(), thisTask, "", NULL, FALSE, 0, FALSE };
+    struct spawnData data = { getgid(), thisTask, "", NULL, child_env, FALSE, 0, FALSE };
 	if (__CLIB4->uuid) strncpy(data.parentUuid, __CLIB4->uuid, UUID4_LEN);
     struct TagItem tags[] = {
         { NP_Seglist,           (ULONG) seglist },     /* FIX: Use NP_Seglist not NP_Entry! */
@@ -374,6 +333,7 @@ spawnvpe_fork(
 		 * an earlier child. Only childReady is specific to this child. */
 		while (!data.childReady)
 			Wait(SIGF_CHILD);
+		child_env = NULL; /* the child freed it */
 	}
 	//if (oldDir != BZERO)
 	//	SetCurrentDir(oldDir);
@@ -446,32 +406,9 @@ spawnvpe_fork(
 cleanup:
     /* If child was created, NP_CurrentDir and NP_ProgramDir take ownership of the locks */
 
-    /* Restore environment variables */
-    if (env_modified && saved_env != NULL) {
-        D(("Restoring environment variables\n"));
-
-        for (int i = 0; i < env_count; i++) {
-            if (deltaenv[i] != NULL && (uintptr_t)deltaenv[i] >= 0x1000) {
-                char *env_copy = strdup(deltaenv[i]);
-                if (env_copy) {
-                    char *eq = strchr(env_copy, '=');
-                    if (eq) {
-                        *eq = '\0';
-                        char *var_name = env_copy;
-
-                        DeleteVar(var_name, GVF_LOCAL_ONLY);
-
-                        if (saved_env[i] != NULL) {
-                            SetVar(var_name, saved_env[i], -1, GVF_LOCAL_ONLY);
-                            free(saved_env[i]);
-                        }
-                    }
-                    free(env_copy);
-                }
-            }
-        }
-        free(saved_env);
-    }
+    /* Not given to a child */
+    if (child_env != NULL)
+        FreeVec(child_env);
 
     if (arg_string != NULL)
         free(arg_string);

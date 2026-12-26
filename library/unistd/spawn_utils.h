@@ -34,13 +34,25 @@ uint32 __new_pipe_id(void);
 void __note_pipe_writer_child(struct _clib4 *__clib4, uint32 pid, int fhin, int fhout, int fherr, BOOL inherits);
 
 /*
- * Return a malloc'd copy of the calling process' DOS local variable "name",
- * or NULL if it has none. Used to restore the caller's local variables after
- * the spawn functions set the child's environment on them: that state must
- * be read from dos.library, not from getenv(), whose environ also holds the
- * values the program setenv()ed, or those would leak into the caller (the
- * Shell, when the program runs on the Shell's process) for good.
+ * The local variable that holds the names of those local variables that are
+ * part of the environment, separated by '=' (no name has one). A program's
+ * environ is made from the global variables and these (makeEnvironment()).
+ * Like all local variables it is copied to the processes started from here.
  */
-char *get_local_var_copy(const char *name);
+#define ENV_NAMES_VARIABLE "CLIB4_ENV_NAMES"
+
+/*
+ * Copy the "name=value" strings of deltaenv for a child to a block for
+ * spawnData.env (release with FreeVec). *env is NULL if there are none.
+ * Returns FALSE if there is no memory.
+ */
+BOOL build_child_env(char *const *deltaenv, char **env);
+
+/*
+ * Runs on the new process, before its program: set the variables from
+ * build_child_env() as its local variables and note their names in
+ * ENV_NAMES_VARIABLE. The local variables of the caller stay as they are.
+ */
+void set_child_env(char *env);
 
 #endif /* _SPAWN_UTILS_H */

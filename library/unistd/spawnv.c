@@ -98,6 +98,7 @@ spawnv(int mode, const char *file, const char **argv) {
     data->parentTask = FindTask(NULL);
     data->parentUuid[0] = '\0';
     data->fdInherit = fd_inherit;
+    data->env = NULL;
     data->freeData = TRUE;
     if (__CLIB4->uuid)
         strncpy(data->parentUuid, __CLIB4->uuid, UUID4_LEN);

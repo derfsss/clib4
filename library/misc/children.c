@@ -16,6 +16,7 @@
 
 #include "clib4.h"
 #include "children.h"
+#include "../unistd/spawn_utils.h"
 
 void
 import_inherited_fds_from_spec(struct _clib4 *__clib4, const char *spec) {
@@ -297,6 +298,11 @@ spawnedProcessEnter(int32 entry_data) {
         FreeVec(data->fdInherit);
         data->fdInherit = NULL;
     }
+	if (data->env != NULL) {
+		set_child_env(data->env);
+		FreeVec(data->env);
+		data->env = NULL;
+	}
 	/* Only release heap-allocated spawnData (AllocVecTags'd by the parent).
 	 * spawnvpe_fork passes a structure on its stack and returns once
 	 * childReady is set, so that store is the last access to it. */

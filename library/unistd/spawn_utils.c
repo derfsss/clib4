@@ -326,23 +326,93 @@ close_fd_inherit_spec_handles(char *spec)
     free(copy);
 }
 
-char *
-get_local_var_copy(const char *name)
-{
-    char *buffer;
-    LONG len;
-    char *copy = NULL;
+BOOL
+build_child_env(char *const *deltaenv, char **env) {
+    size_t size = 0;
+    char *out;
+    int i;
 
-    buffer = malloc(8192);
-    if (buffer == NULL)
-        return NULL;
+    *env = NULL;
+    if (deltaenv == NULL)
+        return TRUE;
 
-    len = GetVar(name, buffer, 8192, GVF_LOCAL_ONLY | LV_VAR);
-    if (len >= 0)
-        copy = strdup(buffer);
+    /* A string without a name or a '=' sets nothing */
+    for (i = 0; deltaenv[i] != NULL; i++) {
+        if (deltaenv[i][0] != '=' && strchr(deltaenv[i], '=') != NULL)
+            size += strlen(deltaenv[i]) + 1;
+    }
+    if (size == 0)
+        return TRUE;
 
-    free(buffer);
-    return copy;
+    /* The child frees it: not from this program's malloc() */
+    out = AllocVecTags(size + 1, AVT_Type, MEMF_SHARED, TAG_DONE);
+    if (out == NULL)
+        return FALSE;
+    *env = out;
+
+    for (i = 0; deltaenv[i] != NULL; i++) {
+        if (deltaenv[i][0] != '=' && strchr(deltaenv[i], '=') != NULL) {
+            size = strlen(deltaenv[i]) + 1;
+            memcpy(out, deltaenv[i], size);
+            out += size;
+        }
+    }
+    *out = '\0';
+
+    return TRUE;
+}
+
+/* Is name one of the names in list, which '=' separates? */
+static BOOL
+is_name_in_list(const char *list, const char *name) {
+    size_t len = strlen(name);
+
+    while (*list != '\0') {
+        size_t n = strcspn(list, "=");
+
+        if (n == len && memcmp(list, name, len) == 0)
+            return TRUE;
+        list += n;
+        if (*list == '=')
+            list++;
+    }
+    return FALSE;
+}
+
+void
+set_child_env(char *env) {
+    const struct LocalVar *old = FindVar(ENV_NAMES_VARIABLE, LV_VAR);
+    size_t used = (old != NULL) ? old->lv_Len : 0;
+    size_t size = used + 1;
+    char *names, *p;
+
+    for (p = env; *p != '\0'; p += strlen(p) + 1)
+        size += strcspn(p, "=") + 1;
+
+    names = AllocVecTags(size, AVT_Type, MEMF_PRIVATE, AVT_ClearWithValue, 0, TAG_DONE);
+    if (names == NULL)
+        return;
+    if (used > 0) {
+        memcpy(names, old->lv_Value, used);
+        used = strlen(names);
+    }
+
+    for (p = env; *p != '\0'; ) {
+        char *value = strchr(p, '=');
+
+        *value++ = '\0';
+        SetVar(p, value, -1, GVF_LOCAL_ONLY);
+        if (!is_name_in_list(names, p)) {
+            if (used > 0)
+                names[used++] = '=';
+            strcpy(names + used, p);
+            used += strlen(p);
+        }
+        p = value + strlen(value) + 1;
+    }
+
+    SetVar(ENV_NAMES_VARIABLE, names, -1, GVF_LOCAL_ONLY);
+    FreeVec(names);
 }
 
 /* A new non-zero id for the two ends of a pipe. */

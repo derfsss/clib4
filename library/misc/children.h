@@ -22,6 +22,9 @@ struct spawnData {
 	struct Task *parentTask;
 	char parentUuid[UUID4_LEN + 1];
 	char *fdInherit;
+	/* The variables of deltaenv, from build_child_env(), or NULL. The child
+	 * sets and frees them in spawnedProcessEnter. */
+	char *env;
 	/* TRUE when the structure was allocated with AllocVecTags by the
 	 * spawning parent and must be released with FreeVec by the child in
 	 * spawnedProcessEnter. FALSE when it lives on the parent's stack

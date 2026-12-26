@@ -100,6 +100,7 @@
 
 #include "reap.h"
 #include "../unistd/current_dir.h"
+#include "../unistd/spawn_utils.h"
 #include "../usergroup/group_list.h"
 
 /* This is variable defines where to start to bind unix local ports using inet addresses */
@@ -303,6 +304,54 @@ _end_ctors(void (*__DTOR_LIST__[])(void)) {
     }
 }
 
+/* Add "name=value" to the environment, in place of an entry of that name if
+ * replace is set. FALSE if there is no memory: the old table is still valid
+ * and NULL terminated. */
+static BOOL
+addToEnvironment(struct envHookData *ehd, const char *name, uint32 name_len, const char *value, uint32 value_len, BOOL replace) {
+    DECLARE_UTILITYBASE();
+    uint32 i = ehd->env_size;
+    uint32 len = 0;
+    char *buffer;
+
+    if (replace) {
+        for (i = 0; i < ehd->env_size; i++) {
+            const char *entry = ehd->r->__environment[i];
+
+            if (strncmp(entry, name, name_len) == 0 && entry[name_len] == '=')
+                break;
+        }
+    }
+
+    /* Keep room for this entry and the terminating NULL pointer. */
+    if (i == ehd->env_size && (ehd->env_size + 2) * sizeof(char *) > ehd->allocated_size) {
+        char **new_env = realloc(ehd->r->__environment, ehd->allocated_size + ENVIRON_SIZE);
+        if (new_env == NULL)
+            return FALSE;
+        IUtility->ClearMem((char *)new_env + ehd->allocated_size, ENVIRON_SIZE);
+        ehd->r->__environment = new_env;
+        ehd->allocated_size += ENVIRON_SIZE;
+    }
+
+    while (len < value_len && value[len] != '\0')
+        len++;
+
+    buffer = (char *) IExec->AllocVecPooled(ehd->r->__environment_pool, name_len + 1 + len + 1);
+    if (buffer == NULL)
+        return FALSE;
+
+    IExec->CopyMem(name, buffer, name_len);
+    buffer[name_len] = '=';
+    IExec->CopyMem(value, buffer + name_len + 1, len);
+    buffer[name_len + 1 + len] = '\0';
+    SHOWMSG(buffer);
+
+    ehd->r->__environment[i] = buffer;
+    if (i == ehd->env_size)
+        ehd->env_size++;
+    return TRUE;
+}
+
 static uint32
 copyEnvironment(struct Hook *hook, struct envHookData *ehd, struct ScanVarsMsg *message) {
     DECLARE_UTILITYBASE();
@@ -312,29 +361,44 @@ copyEnvironment(struct Hook *hook, struct envHookData *ehd, struct ScanVarsMsg *
     }
 
     if (IUtility->Strlen(message->sv_GDir) <= 4) {
-        /* Keep room for this entry and the terminating NULL pointer. If the
-           table cannot grow, stop here: the old table is still valid and
-           NULL terminated. */
-        if ((ehd->env_size + 2) * sizeof(char *) > ehd->allocated_size) {
-            char **new_env = realloc(ehd->r->__environment, ehd->allocated_size + ENVIRON_SIZE);
-            if (new_env == NULL) {
-                return 1;
-            }
-            IUtility->ClearMem((char *)new_env + ehd->allocated_size, ENVIRON_SIZE);
-            ehd->r->__environment = new_env;
-            ehd->allocated_size += ENVIRON_SIZE;
-        }
-        uint32 size = IUtility->Strlen(message->sv_Name) + 1 + message->sv_VarLen + 1 + 1;
-        char *buffer = (char *) IExec->AllocVecPooled(ehd->r->__environment_pool, size);
-        if (buffer == NULL) {
+        if (!addToEnvironment(ehd, message->sv_Name, IUtility->Strlen(message->sv_Name),
+                              message->sv_Var, message->sv_VarLen, FALSE))
             return 1;
-        }
-
-        IUtility->SNPrintf(buffer, size - 1, "%s=%s", message->sv_Name, message->sv_Var);
-        SHOWMSG(buffer);
-        ehd->r->__environment[ehd->env_size++] = buffer;
     }
     return 0;
+}
+
+/* The local variables that the program's parent gave it as its environment
+ * (set_child_env()). They come before the global ones of the same name. */
+static void
+addSpawnEnvironment(struct envHookData *ehd) {
+    const struct LocalVar *names = IDOS->FindVar(ENV_NAMES_VARIABLE, LV_VAR);
+    uint32 pos = 0;
+    char name[256];
+
+    if (names == NULL)
+        return;
+
+    while (pos < names->lv_Len && names->lv_Value[pos] != '\0') {
+        const struct LocalVar *var;
+        uint32 len = 0;
+
+        while (pos < names->lv_Len && names->lv_Value[pos] != '\0' && names->lv_Value[pos] != '=') {
+            if (len < sizeof(name) - 1)
+                name[len] = names->lv_Value[pos];
+            len++;
+            pos++;
+        }
+        if (pos < names->lv_Len && names->lv_Value[pos] == '=')
+            pos++;
+        if (len == 0 || len >= sizeof(name))
+            continue;
+        name[len] = '\0';
+
+        var = IDOS->FindVar(name, LV_VAR);
+        if (var != NULL && !addToEnvironment(ehd, name, len, (const char *) var->lv_Value, var->lv_Len, TRUE))
+            break;
+    }
 }
 
 static void
@@ -344,7 +408,8 @@ makeEnvironment(struct _clib4 *__clib4) {
 
     ENTER();
 
-    /* The environment holds the global (ENV:) variables. The shell's local
+    /* The environment holds the global (ENV:) variables and those the parent
+       set for this program with deltaenv of spawnvpe(). The shell's local
        variables are added only when the local variable EXEC_IMPORT_LOCAL
        is set: a scan without GVF_GLOBAL_ONLY covers both. */
     if (IDOS->GetVar("EXEC_IMPORT_LOCAL", varbuf, sizeof(varbuf), GVF_LOCAL_ONLY) > 0) {
@@ -369,6 +434,7 @@ makeEnvironment(struct _clib4 *__clib4) {
             struct envHookData ehd = {0, ENVIRON_SIZE,__clib4};
             IDOS->ScanVars(hook, flags, &ehd);
             IExec->FreeSysObject(ASOT_HOOK, hook);
+            addSpawnEnvironment(&ehd);
         }
     } else {
         /* Failed to allocate pool, cleanup */
