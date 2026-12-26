@@ -89,7 +89,9 @@ __alarm_wake(struct _clib4 *__clib4) {
     if ((struct Task *) __clib4->self == FindTask(NULL))
         return __ALARM_WAKE_ALARM;
 
-    if (__cancel_pending_f(__clib4))
+    /* Also the exit's cancel, which __testcancel_f() does not act on: the call
+     * fails with EINTR, and the thread can go on to its end */
+    if (__clib4->__thread_cancel_pending_hook != NULL && __clib4->__thread_cancel_pending_hook())
         return __ALARM_WAKE_CANCEL;
 
     node = itimer_own(__clib4);

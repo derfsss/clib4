@@ -229,8 +229,9 @@ __take_signal_wake_f(struct _clib4 *__clib4) {
 /* Does the calling thread have a cancellation pending that it would act on in
  * a sleep, pause(), a message queue call or a pipe read? The exit's own cancel
  * does not count: the thread may hold a semaphore of the program that another
- * one waits for, and is to let go of it after the call. If nothing comes of
- * it, the exit ends the thread once all of them wait. */
+ * one waits for, and is to let go of it after the call. A wait that the cancel
+ * signal wakes returns early for it (__alarm_wake()). A thread that waits
+ * again is ended by the exit once all of them wait. */
 CLIB4_INLINE BOOL
 __cancel_pending_f(struct _clib4 *__clib4) {
 	return (BOOL)(__clib4->__thread_cancel_pending_hook != NULL &&
