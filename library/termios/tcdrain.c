@@ -32,11 +32,17 @@ tcdrain(int file_descriptor) {
 
     __fd_lock(fd);
 
-    if (FLAG_IS_SET(fd->fd_Flags, FDF_TERMIOS)) {
+    /* What is no terminal fails with ENOTTY. A console is a terminal before
+       the first tcgetattr() too: its state is made here if there is none. */
+    {
         struct termios *tios;
         BPTR file;
 
-        tios = fd->fd_Aux;
+        tios = __get_termios(fd);
+        if (tios == NULL) {
+            __fd_unlock(fd);
+            goto out;
+        }
 
         switch (tios->type) {
             case TIOST_CONSOLE:
@@ -65,12 +71,6 @@ tcdrain(int file_descriptor) {
         result = OK;
 
         __fd_unlock(fd);
-    } else {
-        __stdio_unlock(__clib4);
-        __fd_unlock(fd);
-        SHOWMSG("Calling fdatasync");
-        LEAVE();
-        return fdatasync(file_descriptor); /* If called on a "regular" file. */
     }
 
 out:

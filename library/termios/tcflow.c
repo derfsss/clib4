@@ -7,7 +7,7 @@
 #endif /* _TERMIOS_HEADERS_H */
 
 int
-tcflow(int file_descriptor, int UNUSED action) {
+tcflow(int file_descriptor, int action) {
     int result = ERROR;
     struct fd *fd;
     struct _clib4 *__clib4 = __CLIB4;
@@ -27,10 +27,21 @@ tcflow(int file_descriptor, int UNUSED action) {
 
     __fd_lock(fd);
 
-    /* XXX TODO */
-    result = OK;
+    /* What is no terminal fails with ENOTTY. */
+    if (__get_termios(fd) == NULL) {
+        __fd_unlock(fd);
+        goto out;
+    }
 
     __fd_unlock(fd);
+
+    if (action != TCOOFF && action != TCOON && action != TCIOFF && action != TCION) {
+        __set_errno(EINVAL);
+        goto out;
+    }
+
+    /* XXX TODO: nothing is suspended or restarted yet. */
+    result = OK;
 
 out:
 
