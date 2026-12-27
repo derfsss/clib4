@@ -948,7 +948,7 @@ __handle_record_locking(struct _clib4 *__clib4, int cmd, struct flock *l, struct
             fls = NULL;
 
             if (NOT locked) {
-                const int rand_max = RAND_MAX / 65536;
+                struct timeval now;
                 int num_random_ticks;
 
                 if (__clib4->__check_abort_enabled && (SetSignal(0, 0) & __clib4->__break_signal_mask) != 0) {
@@ -976,7 +976,15 @@ __handle_record_locking(struct _clib4 *__clib4, int cmd, struct flock *l, struct
                  * same time.
                  */
 
-                num_random_ticks = ((TICKS_PER_SECOND / 2) * (rand() / 65536)) / rand_max;
+                /* Not rand(): its sequence belongs to the program, and it
+                 * starts at the same value in every program, which would
+                 * make them all wait for the same time. The clock and the
+                 * address of the task differ between them. The delay is up
+                 * to half a second.
+                 */
+                gettimeofday(&now, NULL);
+
+                num_random_ticks = (int) ((((ULONG) now.tv_usec / 16) ^ ((ULONG) FindTask(NULL) >> 4)) % (TICKS_PER_SECOND / 2 + 1));
 
                 if (num_random_ticks > 0) {
                     Delay(num_random_ticks);
