@@ -27,11 +27,11 @@ fgetpos(FILE *stream, fpos_t *pos) {
         return result;
     }
 
-    /* ftell() returns -1 when it fails. Its result decides, not errno,
+    /* ftello64() returns -1 when it fails. Its result decides, not errno,
        which may hold the error of an earlier call. */
-    position = ftell(stream);
+    position = ftello64(stream);
     if (position < 0) {
-        SHOWMSG("ftell() didn't work.");
+        SHOWMSG("ftello64() didn't work.");
 
         goto out;
     }

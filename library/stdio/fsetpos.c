@@ -26,9 +26,9 @@ fsetpos(FILE *stream, fpos_t *pos) {
         return result;
     }
 
-    /* fseek() returns 0 when it succeeds. Its result decides, not errno,
+    /* fseeko64() returns 0 when it succeeds. Its result decides, not errno,
        which may hold the error of an earlier call. */
-    if (fseek(stream, (long int) (*pos), SEEK_SET) != OK) {
+    if (fseeko64(stream, (*pos), SEEK_SET) != OK) {
         SHOWMSG("fseek failed");
         goto out;
     }

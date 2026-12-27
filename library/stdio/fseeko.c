@@ -6,17 +6,15 @@
 #include "stdio_headers.h"
 #endif /* _STDIO_HEADERS_H */
 
-/* fseeko() is technically equivalent to fseek(), except that the
-   "offset" parameter is of type "off_t" rather than "long int".
-   In this implementation, "off_t" has the same range as the
-   "long int" type, so this matters little. */
+/* fseeko() is fseek() with an offset of the type "off_t", which has 64
+   bits here while "long int" has 32. */
 int
 fseeko(FILE *stream, off_t offset, int wherefrom) {
 	int result;
 
     ENTER();
 
-	result = fseek(stream,(long int)offset,wherefrom);
+    result = (fseeko64(stream, offset, wherefrom) == 0) ? 0 : -1;
 
     RETURN(result);
 	return(result);
