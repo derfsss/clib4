@@ -38,9 +38,11 @@ localeconv(void) {
 
     loc.int_frac_digits = (monetary_locale != NULL) ? monetary_locale->loc_MonIntFracDigits : CHAR_MAX;
     loc.frac_digits = (monetary_locale != NULL) ? monetary_locale->loc_MonFracDigits : CHAR_MAX;
-    loc.p_cs_precedes = (monetary_locale != NULL) ? monetary_locale->loc_MonPositiveCSPos : CHAR_MAX;
+    /* 1 when the currency symbol precedes the value. In the Locale it is the
+       position that is stored, and CSP_PRECEDES is 0. */
+    loc.p_cs_precedes = (monetary_locale != NULL) ? (monetary_locale->loc_MonPositiveCSPos == CSP_PRECEDES) : CHAR_MAX;
     loc.p_sep_by_space = (monetary_locale != NULL) ? monetary_locale->loc_MonPositiveSpaceSep : CHAR_MAX;
-    loc.n_cs_precedes = (monetary_locale != NULL) ? monetary_locale->loc_MonNegativeCSPos : CHAR_MAX;
+    loc.n_cs_precedes = (monetary_locale != NULL) ? (monetary_locale->loc_MonNegativeCSPos == CSP_PRECEDES) : CHAR_MAX;
     loc.n_sep_by_space = (monetary_locale != NULL) ? monetary_locale->loc_MonNegativeSpaceSep : CHAR_MAX;
     loc.p_sign_posn = (monetary_locale != NULL) ? monetary_locale->loc_MonPositiveSignPos : CHAR_MAX;
     loc.n_sign_posn = (monetary_locale != NULL) ? monetary_locale->loc_MonNegativeSignPos : CHAR_MAX;
