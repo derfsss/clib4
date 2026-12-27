@@ -190,7 +190,16 @@ iconv(iconv_t cd, char **in, size_t *inb, char **out, size_t *outb) {
     unsigned char type = charmaps[from];
     unsigned char totype = charmaps[to];
 
-    if (!in || !*in || !*inb) return 0;
+    /* Without an input buffer the descriptor goes back to its initial
+       state: the byte order found in a byte order mark and the character
+       set an escape sequence chose are forgotten. */
+    if (!in || !*in) {
+        if (scd)
+            scd->state = 0;
+        return 0;
+    }
+
+    if (!*inb) return 0;
 
     for (; *inb; *in += l, *inb -= l) {
         c = *(unsigned char *) *in;
