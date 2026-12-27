@@ -28,6 +28,12 @@ shutdown(int sockfd, int how) {
     if (fd == NULL)
         goto out;
 
+    /* The TCP/IP stack takes any value and reports success. */
+    if (how != SHUT_RD && how != SHUT_WR && how != SHUT_RDWR) {
+        __set_errno(EINVAL);
+        goto out;
+    }
+
     result = __shutdown(fd->fd_Socket, how);
 
 out:
