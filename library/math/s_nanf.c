@@ -28,11 +28,18 @@ __scan_nan(uint32_t *words, int num_words, const char *s) {
     /* Scan forwards in the string, looking for the end of the sequence. */
     for (si = 0; isxdigit(s[si]); si++);
 
-    /* Scan backwards, filling in the bits in words[] as we go. */
-    for (bitpos = 32 * num_words - 4; bitpos >= 0; bitpos -= 4) {
+    /* Scan backwards, filling in the bits in words[] as we go: the last
+       digit is the lowest four bits of the number. words[] is in the order
+       of the memory, so the low word is the last one on a big-endian
+       machine. */
+    for (bitpos = 0; bitpos < 32 * num_words; bitpos += 4) {
         if (--si < 0)
             break;
-        words[bitpos / 32] |= digittoint(s[si]) << (bitpos % 32);
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+        words[bitpos / 32] |= (uint32_t) digittoint(s[si]) << (bitpos % 32);
+#else
+        words[num_words - 1 - bitpos / 32] |= (uint32_t) digittoint(s[si]) << (bitpos % 32);
+#endif
     }
 }
 
@@ -44,6 +51,7 @@ nanf(const char *s) {
     } u = { 0 };
 
     __scan_nan(u.bits, 1, s);
-    u.bits[0] |= 0x7fc00000;
+    /* The digits are the payload only: not the sign and not the exponent. */
+    u.bits[0] = (u.bits[0] & 0x007fffff) | 0x7fc00000;
     return (u.f);
 }

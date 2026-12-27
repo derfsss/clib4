@@ -309,7 +309,8 @@ strtod_l(const char *__restrict s00, char **__restrict se, locale_t loc) {
                             if (*s == '(' /*)*/
                                 && hexnan(&s, &fpinan, bits)
                                    == STRTOG_NaNbits) {
-                                dword0(rv) = 0x7ff00000 | bits[1];
+                                /* A quiet NaN with the payload, as nan() gives. */
+                                dword0(rv) = 0x7ff80000 | bits[1];
                                 dword1(rv) = bits[0];
                             } else {
                                 dval(rv) = nan("");
