@@ -100,14 +100,41 @@ match_string(const char **buf, const char **strs)
     return -1;
 }
 
-/* Needed for strptime. */
+/*
+ * A number of at most `digits' digits, which is what a field holds: in
+ * "20261219" with "%Y%m%d" the year is the first four of them. White space
+ * in front of the number is skipped. `*end' is `buf' if there is no digit.
+ */
+static int
+field_number(const char *buf, char **end, int digits)
+{
+    const char *p = buf;
+    int value = 0;
+    int n = 0;
+
+    while (isspace((unsigned char)*p))
+        ++p;
+
+    while (n < digits && *p >= '0' && *p <= '9')
+    {
+        value = value * 10 + (*p - '0');
+        ++p;
+        ++n;
+    }
+
+    *end = (char *)((n > 0) ? p : buf);
+
+    return value;
+}
+
+/* The day of the week of 1 January of `year' (0 is Sunday). */
 static int
 first_day(int year)
 {
     int ret = 4;
 
     for (; year > 1970; --year)
-        ret = (ret + 365 + is_leap_year(year) ? 1 : 0) % 7;
+        ret = (ret + 365 + (is_leap_year(year - 1) ? 1 : 0)) % 7;
     return ret;
 }
 
@@ -216,7 +243,7 @@ strptime(const char *buf, const char *fmt, struct tm *timeptr)
                 timeptr->tm_mon = ret;
                 break;
             case 'C':
-                ret = strtol(buf, &s, 10);
+                ret = field_number(buf, &s, 2);
                 if (s == buf)
                     return NULL;
                 timeptr->tm_year = (ret * 100) - TM_YEAR_BASE;
@@ -236,7 +263,7 @@ strptime(const char *buf, const char *fmt, struct tm *timeptr)
                 break;
             case 'd':
             case 'e':
-                ret = strtol(buf, &s, 10);
+                ret = field_number(buf, &s, 2);
                 if (s == buf)
                     return NULL;
                 timeptr->tm_mday = ret;
@@ -244,7 +271,7 @@ strptime(const char *buf, const char *fmt, struct tm *timeptr)
                 break;
             case 'H':
             case 'k':
-                ret = strtol(buf, &s, 10);
+                ret = field_number(buf, &s, 2);
                 if (s == buf)
                     return NULL;
                 timeptr->tm_hour = ret;
@@ -252,7 +279,7 @@ strptime(const char *buf, const char *fmt, struct tm *timeptr)
                 break;
             case 'I':
             case 'l':
-                ret = strtol(buf, &s, 10);
+                ret = field_number(buf, &s, 2);
                 if (s == buf)
                     return NULL;
                 if (ret == 12)
@@ -262,21 +289,21 @@ strptime(const char *buf, const char *fmt, struct tm *timeptr)
                 buf = s;
                 break;
             case 'j':
-                ret = strtol(buf, &s, 10);
+                ret = field_number(buf, &s, 3);
                 if (s == buf)
                     return NULL;
                 timeptr->tm_yday = ret - 1;
                 buf = s;
                 break;
             case 'm':
-                ret = strtol(buf, &s, 10);
+                ret = field_number(buf, &s, 2);
                 if (s == buf)
                     return NULL;
                 timeptr->tm_mon = ret - 1;
                 buf = s;
                 break;
             case 'M':
-                ret = strtol(buf, &s, 10);
+                ret = field_number(buf, &s, 2);
                 if (s == buf)
                     return NULL;
                 timeptr->tm_min = ret;
@@ -292,12 +319,9 @@ strptime(const char *buf, const char *fmt, struct tm *timeptr)
                 ret = match_string(&buf, ampm);
                 if (ret < 0)
                     return NULL;
-                if (timeptr->tm_hour == 0)
-                {
-                    if (ret == 1)
-                        timeptr->tm_hour = 12;
-                }
-                else
+                /* %I has made 0 of 12. "pm" is the second half of the day; "am"
+                   leaves the hour as it is. */
+                if (ret == 1 && timeptr->tm_hour < 12)
                     timeptr->tm_hour += 12;
                 break;
             case 'r': /* %I:%M:%S %p */
@@ -313,7 +337,7 @@ strptime(const char *buf, const char *fmt, struct tm *timeptr)
                 buf = s;
                 break;
             case 'S':
-                ret = strtol(buf, &s, 10);
+                ret = field_number(buf, &s, 2);
                 if (s == buf)
                     return NULL;
                 timeptr->tm_sec = ret;
@@ -333,35 +357,38 @@ strptime(const char *buf, const char *fmt, struct tm *timeptr)
                 buf = s;
                 break;
             case 'u':
-                ret = strtol(buf, &s, 10);
+                ret = field_number(buf, &s, 1);
                 if (s == buf)
                     return NULL;
-                timeptr->tm_wday = ret - 1;
+                /* 1 is Monday and 7 is Sunday; tm_wday has 0 for Sunday. */
+                if (ret < 1 || ret > 7)
+                    return NULL;
+                timeptr->tm_wday = ret % 7;
                 buf = s;
                 break;
             case 'w':
-                ret = strtol(buf, &s, 10);
+                ret = field_number(buf, &s, 1);
                 if (s == buf)
                     return NULL;
                 timeptr->tm_wday = ret;
                 buf = s;
                 break;
             case 'U':
-                ret = strtol(buf, &s, 10);
+                ret = field_number(buf, &s, 2);
                 if (s == buf)
                     return NULL;
                 set_week_number_sun(timeptr, ret);
                 buf = s;
                 break;
             case 'V':
-                ret = strtol(buf, &s, 10);
+                ret = field_number(buf, &s, 2);
                 if (s == buf)
                     return NULL;
                 set_week_number_mon4(timeptr, ret);
                 buf = s;
                 break;
             case 'W':
-                ret = strtol(buf, &s, 10);
+                ret = field_number(buf, &s, 2);
                 if (s == buf)
                     return NULL;
                 set_week_number_mon(timeptr, ret);
@@ -374,24 +401,27 @@ strptime(const char *buf, const char *fmt, struct tm *timeptr)
                 buf = s;
                 break;
             case 'y':
-                ret = strtol(buf, &s, 10);
+                ret = field_number(buf, &s, 2);
                 if (s == buf)
                     return NULL;
-                if (ret < 70)
+                /* 69 to 99 are 1969 to 1999, 00 to 68 are 2000 to 2068. */
+                if (ret < 69)
                     timeptr->tm_year = 100 + ret;
                 else
                     timeptr->tm_year = ret;
                 buf = s;
                 break;
             case 'Y':
-                ret = strtol(buf, &s, 10);
+                ret = field_number(buf, &s, 4);
                 if (s == buf)
                     return NULL;
                 timeptr->tm_year = ret - TM_YEAR_BASE;
                 buf = s;
                 break;
             case 'Z':
-                /* Unsupported. Just ignore.  */
+                /* The name of a time zone is skipped: it sets nothing. */
+                while (isalpha((unsigned char)*buf))
+                    ++buf;
                 break;
             case '\0':
                 --fmt;
