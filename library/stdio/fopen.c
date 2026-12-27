@@ -62,6 +62,11 @@ fopen(const char *filename, const char *mode) {
         SET_FLAG(file_flags, IOBF_LITTLE_ENDIAN);
     }
 
+    /* An 'x' in a mode that creates the file ("wx", "w+x", "wbx"): the file
+       must not be there yet (C11 7.21.5.3). */
+    if (FLAG_IS_SET(open_mode, O_CREAT) && strchr(mode + 1, 'x') != NULL)
+        SET_FLAG(open_mode, O_EXCL);
+
     /* Get a free FILE slot from the glue list */
     __stdio_lock(__clib4);
     fp = __sfp(__clib4);
