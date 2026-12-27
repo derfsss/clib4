@@ -82,10 +82,6 @@ map_poll_spec(struct pollfd *pArray, nfds_t n_fds, int num_fds, fd_set *pReadSet
            same answer, not "ready" at once. */
         if (FLAG_IS_CLEAR(fd->fd_Flags, FDF_PIPE))
             SET_FLAG(fd->fd_Flags, FDF_POLL);
-
-        /* select() leaves out standard streams that are not interactive. */
-        if (pCur->fd == STDOUT_FILENO || pCur->fd == STDERR_FILENO)
-            SET_FLAG(fd->fd_Flags, FDF_WRITE | FDF_IS_INTERACTIVE);
     }
 
     LEAVE();

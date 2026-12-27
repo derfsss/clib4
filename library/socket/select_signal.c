@@ -1028,6 +1028,8 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
 
     struct fd *fd;
     int result = ERROR;
+    BOOL sets_mapped = FALSE;
+    BOOL stdin_stays_non_blocking = FALSE;
 
     int num_socket_used;
     int num_file_used;
@@ -1137,6 +1139,13 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
      * which take the files and sockets into account.
      */
     __stdio_lock(__clib4);
+
+    /* map_descriptor_sets() makes a console on stdin non-blocking for the
+     * time of this call. Remember if the program had done so itself. */
+    fd = get_file_descriptor(__clib4, STDIN_FILENO);
+    stdin_stays_non_blocking = (BOOL) (fd != NULL && FLAG_IS_SET(fd->fd_Flags, FDF_NON_BLOCKING) &&
+                                       FLAG_IS_CLEAR(fd->fd_Flags, FDF_STDIN_AS_SOCKET));
+    sets_mapped = TRUE;
 
     map_descriptor_sets(__clib4, read_fds,   num_fds, socket_read_fds,   num_socket_used, &total_socket_fd, file_read_fds,  num_file_used, &total_file_fd);
     map_descriptor_sets(__clib4, write_fds,  num_fds, socket_write_fds,  num_socket_used, &total_socket_fd, file_write_fds, num_file_used, &total_file_fd);
@@ -1751,18 +1760,20 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
         __stdio_unlock(__clib4);
     }
 
+out:
+
     /* Clean up temporary flags set on stdin by map_descriptor_sets.
      * FDF_NON_BLOCKING and FDF_STDIN_AS_SOCKET were only needed
-     * during the select operation itself. */
-    {
+     * during the select operation itself. This is done on every way
+     * out, and an O_NONBLOCK that the program set itself is kept. */
+    if (sets_mapped) {
         struct fd *stdin_fd = get_file_descriptor(__clib4, STDIN_FILENO);
         if (stdin_fd != NULL && FLAG_IS_SET(stdin_fd->fd_Flags, FDF_STDIN_AS_SOCKET)) {
             CLEAR_FLAG(stdin_fd->fd_Flags, FDF_STDIN_AS_SOCKET);
-            CLEAR_FLAG(stdin_fd->fd_Flags, FDF_NON_BLOCKING);
+            if (NOT stdin_stays_non_blocking)
+                CLEAR_FLAG(stdin_fd->fd_Flags, FDF_NON_BLOCKING);
         }
     }
-
-out:
 
     select_waiter_end(__clib4, &sw);
 
