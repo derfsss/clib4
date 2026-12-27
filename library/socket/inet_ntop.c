@@ -42,7 +42,8 @@ inet_ntop4(const unsigned char *src, char *dst, socklen_t size) {
     if (len < 0)
         return NULL;
 
-    if ((socklen_t) len > size) {
+    /* The size counts the NUL at the end of the string. */
+    if ((socklen_t) len >= size) {
         __set_errno(ENOSPC);
         return NULL;
     }
