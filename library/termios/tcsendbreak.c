@@ -36,16 +36,20 @@ tcsendbreak(int file_descriptor, int duration) {
     __stdio_lock(__clib4);
 
     fd = __get_file_descriptor(__clib4, file_descriptor);
-    if (fd == NULL || FLAG_IS_CLEAR(fd->fd_Flags, FDF_TERMIOS)) {
+    if (fd == NULL) {
         __set_errno(EBADF);
         goto out;
     }
 
     __fd_lock(fd);
 
-    assert(fd->fd_Aux != NULL);
-
-    tios = fd->fd_Aux;
+    /* What is no terminal fails with ENOTTY. A console is a terminal before
+       the first tcgetattr() too: its state is made here if there is none. */
+    tios = __get_termios(fd);
+    if (tios == NULL) {
+        __fd_unlock(fd);
+        goto out;
+    }
 
     switch (tios->type) {
         case TIOST_CONSOLE:
