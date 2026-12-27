@@ -39,6 +39,16 @@ static int compare_contin(register char *str1, register char *str2);
 static char *tgetst1(char *ptr, char **area);
 static int name_match(char *line, char *name);
 
+/* Is the value of TERMCAP the name of a file, and not an entry itself? An
+   entry has its capabilities between colons, so at least two of them. A path
+   has none, or one after the name of its volume. */
+static int
+valid_filename_p(const char *fn) {
+    const char *colon = strchr(fn, ':');
+
+    return *fn == '/' || colon == NULL || strchr(colon + 1, ':') == NULL;
+}
+
 /* Search entry BP for capability CAP.
    Return a pointer to the capability (in BP) if found,
    0 if not found.  */
@@ -245,6 +255,8 @@ tgetent(char *bp, const char *name) {
     size_t malloc_size = 0;
     register int c;
     char *tcenv = NULL;        /* TERMCAP value, if it contains :tc=.  */
+    const char *term_env;      /* TERM value, or NULL.  */
+    int filep;                 /* TERMCAP names a file.  */
     char *indirect = NULL;    /* Terminal type in :tc= in TERMCAP value.  */
     struct _clib4 *__clib4 = __CLIB4;
 
@@ -259,7 +271,13 @@ tgetent(char *bp, const char *name) {
     if (termcap_name && *termcap_name == '\0')
         termcap_name = NULL;
 
-    if (termcap_name && !strcmp(name, getenv("TERM"))) {
+    filep = termcap_name && valid_filename_p(termcap_name);
+    term_env = getenv("TERM");
+
+    /* If TERMCAP is the name of a file, that file is searched instead of the
+       default one. If it is not, it is the entry itself, but only if the name
+       the caller asked for is the one in TERM.  */
+    if (termcap_name && !filep && term_env != NULL && !strcmp(name, term_env)) {
         indirect = tgetst1(find_capability(termcap_name, "tc"), (char **) 0);
         if (!indirect) {
             if (!bp)
@@ -273,7 +291,7 @@ tgetent(char *bp, const char *name) {
         }
     }
 
-    if (!termcap_name)
+    if (!termcap_name || !filep)
         termcap_name = TERMCAP_FILE;
 
     /* Here we know we must search a file and termcap_name has its name.  */
@@ -315,7 +333,8 @@ tgetent(char *bp, const char *name) {
             free(buf.beg);
             if (malloc_size)
                 free(bp);
-            return -1;
+            /* The data base was read and has no such entry. */
+            return 0;
         }
 
         /* Free old `term' if appropriate.  */
