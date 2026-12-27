@@ -43,12 +43,6 @@ __malloc_aligned_r(struct _clib4 *__clib4, size_t size, int32_t alignment) {
 
     if(size == 0) size = 4;
 
-    // Prevent overflow
-    if (size > SIZE_MAX) {
-        __set_errno_r(__clib4, EOVERFLOW);
-        goto out;
-    }
-
     __memory_lock(__clib4);
 
     allocator = __get_wmem_allocator(__clib4);

@@ -1245,7 +1245,11 @@ wmem_block_realloc(void *private_data, void *ptr, const size_t size, int32_t ali
         return wmem_block_realloc_jumbo(allocator, ptr, size, alignment);
     }
 
-    uintptr_t new_ptr_supremum = WMEM_ALIGN_SIZE((uintptr_t)ptr + size);
+    /* A size that does not fit below the end of the address space does not
+     * fit in this block either: the sum must not wrap to a low address, which
+     * would look like a request to shrink. */
+    uintptr_t new_ptr_supremum = (size <= UINTPTR_MAX - WMEM_ALIGN_AMOUNT - (uintptr_t)ptr) ?
+                                 WMEM_ALIGN_SIZE((uintptr_t)ptr + size) : UINTPTR_MAX;
     uintptr_t chunk_supremum = (uintptr_t)chunk + (chunk)->len;
 
     if (new_ptr_supremum > chunk_supremum) { // Let's assume that alignment is the same for old and new chunk

@@ -288,12 +288,26 @@ uintptr_t align_address(uintptr_t address, size_t alignment) {
 static int allocs = 0;
 #endif
 
+/* Is this request larger than any that can be served? No object is larger
+ * than PTRDIFF_MAX, and above that the allocators' sums of the size, the
+ * alignment and their headers wrap: a request close to SIZE_MAX was then
+ * served with a block of a few bytes. */
+static inline BOOL
+wmem_request_too_large(size_t size, int32_t alignment) {
+    return (BOOL) (alignment < 0 || size > (size_t) PTRDIFF_MAX || (size_t) alignment > (size_t) PTRDIFF_MAX - size);
+}
+
 void *
 wmem_alloc_aligned(wmem_allocator_t *allocator, const size_t size, int32_t alignment) {
 
 #ifdef MEMORY_DEBUG
     D(("Allocating %ld bytes chunk of memory (alignment: %ld).\n", size, alignment));
 #endif
+
+    if (wmem_request_too_large(size, alignment)) {
+        errno = ENOMEM;
+        return NULL;
+    }
 
     if (allocator == NULL) {
 
@@ -411,6 +425,12 @@ wmem_realloc_aligned(wmem_allocator_t *allocator, void *ptr, const size_t size, 
 
     if (size == 0) {
         wmem_free(allocator, ptr);
+        return NULL;
+    }
+
+    /* The block stays as it is. */
+    if (wmem_request_too_large(size, alignment)) {
+        errno = ENOMEM;
         return NULL;
     }
 

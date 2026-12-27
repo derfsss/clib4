@@ -18,8 +18,6 @@ realloc(void *ptr, size_t size) {
     struct _clib4 *__clib4 = __CLIB4;
     wmem_allocator_t *allocator;
 
-    assert((int) size >= 0);
-
     if (size == 0) size = 4;
 
     __memory_lock(__clib4);
