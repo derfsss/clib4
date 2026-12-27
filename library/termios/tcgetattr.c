@@ -69,8 +69,8 @@ __get_termios(struct fd *fd) {
     struct termios *tios = NULL;
 
     if (FLAG_IS_SET(fd->fd_Flags, FDF_IS_SOCKET)) {
-        /* Network socket. Remote terminal? */
-        __set_errno(ENODEV);
+        /* A socket is not a terminal. */
+        __set_errno(ENOTTY);
         goto out;
     }
 
