@@ -1030,6 +1030,11 @@ wmem_block_realloc_jumbo(wmem_block_allocator_t *allocator,
 
     if(old_size < size) {
         void *new_ptr = wmem_block_alloc_jumbo(allocator, size, alignment);
+
+        /* No memory: the old block stays as it is. */
+        if (new_ptr == NULL)
+            return NULL;
+
         memcpy(new_ptr, ptr, old_size);
         wmem_block_free_jumbo(allocator, chunk);
 
@@ -1304,6 +1309,11 @@ wmem_block_realloc(void *private_data, void *ptr, const size_t size, int32_t ali
             size_t old_size = chunk->len - ((uintptr_t)ptr - (uintptr_t)chunk);
 
             newptr = wmem_block_alloc(private_data, size, alignment);
+
+            /* No memory: the old block stays as it is. */
+            if (newptr == NULL)
+                return NULL;
+
             memcpy(newptr, ptr, old_size);
             wmem_block_free(private_data, ptr);
 
