@@ -30,7 +30,7 @@ remquo(double x, double y, int *quo) {
             goto fixup;    /* |x|<|y| return x or x-y */
         }
         if (lx == ly) {
-            *quo = 1;
+            *quo = (sxy ? -1 : 1);    /* the sign of x/y */
             return Zero[(uint32_t) sx >> 31];    /* |x|=|y| return x*0*/
         }
     }
