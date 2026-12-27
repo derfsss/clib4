@@ -58,27 +58,31 @@ do_escape(int cc) {
 STATIC ULONG
 do_angle(STRPTR *strp, struct InputEvent *ie) {
     ULONG result;
-    char *cp;
+    const char *start = (const char *) (*strp);
+    const char *cp;
+    char description[256];
+    size_t len;
     IX ix;
 
-    /* find closing angle '>', put a null there   */
-    for (cp = (*strp); (*cp); cp++) {
-        if ((*cp) == '>') {
-            (*cp) = '\0';
-            break;
-        }
-    }
+    /* Find the closing angle '>'. The description before it is parsed from
+       a copy: the string is the caller's and may be a constant, so no NUL is
+       put into it. */
+    for (cp = start; (*cp) != '\0' && (*cp) != '>'; cp++)
+        continue;
 
-    result = ParseIX((*strp), &ix);
+    len = (size_t) (cp - start);
+    if (len >= sizeof(description))
+        return ((ULONG) -1); /* too long to be the description of an input event */
 
-    if (cp != NULL) {
-        (*cp) = '>';  /* fix it */
-        (*strp) =
-        cp; /* point to char following '>' */
-    }
-    else {
-        (*strp) = cp - 1; /* ++will point to terminating null */
-    }
+    memcpy(description, start, len);
+    description[len] = '\0';
+
+    result = ParseIX((STRPTR) description, &ix);
+
+    if ((*cp) == '>')
+        (*strp) = (STRPTR) cp; /* ++ will point to the char following '>' */
+    else
+        (*strp) = (STRPTR) (cp - 1); /* no '>': ++ will point to the terminating null */
 
     if (result == 0) {
         /* use IX to describe a suitable InputEvent */
