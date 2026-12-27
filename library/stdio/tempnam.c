@@ -75,10 +75,12 @@ tempnam(const char *dir, const char *pfx) {
 
     filename = __malloc_r(__clib4, length);
     if (filename) {
-        int r = rand();
+        /* Not rand(): its sequence belongs to the program, and it starts at
+           the same value in every program. */
+        unsigned long r = (((unsigned long) time(NULL) * 2654435761UL) >> 8) ^ (unsigned long) getpid();
         char string[7] = {0};
 
-        snprintf(string, 7, "%lX", r);
+        snprintf(string, 7, "%lX", r & 0xffffffUL);
         if (!worker(filename, length, dir, prefix, string, &__clib4->inc)) {
             __free_r(__clib4, filename);
             RETURN(NULL);

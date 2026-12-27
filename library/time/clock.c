@@ -21,8 +21,9 @@ BOOL clock_init(void) {
     /* Remember when this program was started. */
     SHOWMSG("Calling gettimeofday");
     gettimeofday(&__clib4->clock, NULL);
-    /* Generate random seed */
-    __clib4->__random_seed = time(NULL);
+    /* rand() without srand() gives the sequence of srand(1) (C11 7.22.2.2):
+       this is the state that srand(1) sets. */
+    __clib4->__random_seed = 0;
 
     LEAVE();
 
