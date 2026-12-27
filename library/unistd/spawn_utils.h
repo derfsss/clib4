@@ -13,7 +13,8 @@
  * Build the fd-inheritance spec string for a child process.
  * Pass fhin/fhout/fherr >= 0 to enable STDIN/STDOUT/STDERR symbolic tokens
  * (needed for PIPE: handles).  Pass -1 when no stdio redirection is in use.
- * Returns a malloc'd string, or NULL if no fds need inheritance.
+ * Returns a string allocated with AllocVecTags() (release it with FreeVec()),
+ * or NULL if no fds need inheritance.
  */
 char *build_fd_inherit_spec(struct _clib4 *__clib4, int fhin, int fhout, int fherr);
 

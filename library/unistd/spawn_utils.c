@@ -174,6 +174,11 @@ build_fd_inherit_spec(struct _clib4 *__clib4, int fhin, int fhout, int fherr)
     BPTR fherr_bptr = (fherr >= 0) ? __get_resolved_bptr(__clib4, fherr) : BZERO;
     int i;
 
+    /* The table of descriptors is walked twice, to count and to write. It
+     * must not change in between, or be moved by a thread that opens a file,
+     * so the lock that guards it is held for both. */
+    __stdio_lock(__clib4);
+
     for (i = 3; i < __clib4->__num_fd; i++) {
         struct fd *fd = __clib4->__fd[i];
 
@@ -196,8 +201,10 @@ build_fd_inherit_spec(struct _clib4 *__clib4, int fhin, int fhout, int fherr)
         count++;
     }
 
-    if (count == 0)
+    if (count == 0) {
+        __stdio_unlock(__clib4);
         return NULL;
+    }
 
     /* Use system memory (AllocVecTags/FreeVec), NOT malloc(): the spec is
      * created by the parent but consumed and freed by the child process
@@ -205,8 +212,10 @@ build_fd_inherit_spec(struct _clib4 *__clib4, int fhin, int fhout, int fherr)
      * allocator. It must also stay valid if the parent exits before the
      * child has imported its file descriptors. */
     out = AllocVecTags(required, AVT_Type, MEMF_SHARED, TAG_DONE);
-    if (out == NULL)
+    if (out == NULL) {
+        __stdio_unlock(__clib4);
         return NULL;
+    }
     out[0] = '\0';
 
     for (i = 3; i < __clib4->__num_fd; i++) {
@@ -256,8 +265,8 @@ build_fd_inherit_spec(struct _clib4 *__clib4, int fhin, int fhout, int fherr)
             written = snprintf(out + used, required - used, "%d:%lu:%s;", i,
                                (unsigned long) fd->fd_Flags, alias_token);
             if (written < 0 || (size_t) written >= (required - used)) {
-                free(out);
-                return NULL;
+                out[used] = '\0';
+                goto no_room;
             }
             continue;
         }
@@ -273,13 +282,26 @@ build_fd_inherit_spec(struct _clib4 *__clib4, int fhin, int fhout, int fherr)
                                (unsigned long) child_handle);
             if (written < 0 || (size_t) written >= (required - used)) {
                 Close(child_handle);
-                free(out);
-                return NULL;
+                out[used] = '\0';
+                goto no_room;
             }
         }
     }
 
+    __stdio_unlock(__clib4);
+
     return out;
+
+no_room:
+
+    /* Give back the handles that were duplicated for the entries written so
+     * far, and the string, which is system memory and not malloc()'s. */
+    close_fd_inherit_spec_handles(out);
+    FreeVec(out);
+
+    __stdio_unlock(__clib4);
+
+    return NULL;
 }
 
 /*
