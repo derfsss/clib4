@@ -71,6 +71,9 @@ extern void __set_errno_r(struct _clib4 *__clibt4, int new_errno);
 /* stdlib_get_errno.c */
 extern int __get_errno(void);
 
+/* debug/backtrace_symbols.c */
+extern int __backtrace_line(void *address, char *line, size_t size);
+
 /* stdlib_semaphore.c */
 extern struct SignalSemaphore *__create_semaphore(void);
 extern void __delete_semaphore(struct SignalSemaphore *semaphore);

@@ -11,66 +11,107 @@
 
 #include <execinfo.h>
 
+/* The longest line for one address, with its end. */
+#define BACKTRACE_LINE_SIZE 256
+
+/* Writes the line for one address of a backtrace, without a line feed, and
+ * returns what snprintf() returns. The line is
+ * "<address> <module>+<offset> [<kind of module, or source file>]", or the
+ * address alone when nothing is known about it. */
+int
+__backtrace_line(void *address, char *line, size_t size) {
+    struct _clib4 *__clib4 = __CLIB4;
+    struct DebugSymbol *symbol;
+    const char *name;
+    int len;
+
+    DECLARE_DEBUGBASE_R(__clib4);
+
+    symbol = ObtainDebugSymbol(address, NULL);
+    if (symbol == NULL)
+        return snprintf(line, size, "%p", address);
+
+    /* The name of the module may be NULL. */
+    name = symbol->Name ? (const char *) symbol->Name : "???";
+
+    switch (symbol->Type) {
+        case DEBUG_SYMBOL_68K_MODULE:
+            len = snprintf(line, size, "%p %s+0x%lx [68k module]", address, name, (unsigned long) symbol->Offset);
+            break;
+        case DEBUG_SYMBOL_NATIVE_MODULE:
+            len = snprintf(line, size, "%p %s+0x%lx [native module]", address, name, (unsigned long) symbol->Offset);
+            break;
+        case DEBUG_SYMBOL_KERNEL_MODULE:
+            len = snprintf(line, size, "%p %s+0x%lx [kernel module]", address, name, (unsigned long) symbol->Offset);
+            break;
+        case DEBUG_SYMBOL_MODULE:
+        case DEBUG_SYMBOL_MODULE_STABS:
+            len = snprintf(line, size, "%p %s+0x%lx [%s]", address, name, (unsigned long) symbol->Offset,
+                           symbol->SourceFileName ? (const char *) symbol->SourceFileName : "");
+            break;
+        default:
+            /* Fallback to address */
+            len = snprintf(line, size, "%p", address);
+            break;
+    }
+
+    ReleaseDebugSymbol(symbol);
+
+    return len;
+}
+
+/* The length of the line in a buffer of the given size, for the result of snprintf(). */
+static size_t
+line_length(int len, size_t size) {
+    if (len < 0)
+        return 0;
+    return ((size_t) len < size) ? (size_t) len : size - 1;
+}
+
 char **
 backtrace_symbols(void *const *buffer, int size) {
     struct _clib4 *__clib4 = __CLIB4;
+    char line[BACKTRACE_LINE_SIZE];
+    char **symbols;
+    char *text;
+    size_t total = 0, room;
+    int i;
 
-    if (size <= 0)
+    if (buffer == NULL || size <= 0)
         return NULL;
 
-    DECLARE_DEBUGBASE();
+    /* The caller releases the result with one free() of the array, so the
+     * strings lie in the block of the array, after it. First their sizes. */
+    for (i = 0; i < size; i++)
+        total += line_length(__backtrace_line(buffer[i], line, sizeof(line)), sizeof(line)) + 1;
 
-    // Allocate array of strings
-    char **symbols = __malloc_r(__clib4, size * sizeof(char *));
+    /* One more byte: an empty string, for a line that finds no room below. */
+    symbols = __malloc_r(__clib4, (size_t) size * sizeof(char *) + total + 1);
     if (!symbols)
         return NULL;
 
-    for (int i = 0; i < size; i++) {
-        // Format: "<hex-addr> <func>+<offset> [<lib>]"
-        uint32 addr = (uint32) buffer[i];
-        struct DebugSymbol *symbol = ObtainDebugSymbol((APTR) addr, NULL);
-        if (symbol) {
-            const int max_len = 256;
-            symbols[i] = __calloc_r(__clib4, 1, max_len);
-            if (symbols[i]) {
+    text = (char *) &symbols[size];
+    room = total;
+    text[total] = '\0';
 
-                switch (symbol->Type) {
-                    case DEBUG_SYMBOL_68K_MODULE:
-                        snprintf(symbols[i], max_len, "%p %s+0x%lx [68k module]", addr, symbol->Name, symbol->Offset);
-                        break;
-                    case DEBUG_SYMBOL_NATIVE_MODULE:
-                        snprintf(symbols[i], max_len, "%p %s+0x%lx [native module]", addr, symbol->Name, symbol->Offset);
-                        break;
-                    case DEBUG_SYMBOL_KERNEL_MODULE:
-                        snprintf(symbols[i], max_len, "%p %s+0x%lx [kernel module]", addr, symbol->Name, addr);
-                        break;
-                    case DEBUG_SYMBOL_MODULE:
-                    case DEBUG_SYMBOL_MODULE_STABS:
-                        snprintf(
-                                symbols[i],
-                                max_len,
-                                "%p %s+0x%lx [%s]",
-                                buffer[i],
-                                symbol->Name ? symbol->Name : "???",
-                                symbol->Offset,
-                                symbol->SourceFileName ? symbol->SourceFileName : ""
-                        );
-                        break;
-                    default:
-                        // Fallback to address
-                        snprintf(symbols[i], 20, "%p", buffer[i]);
-                        break;
-                }
-            }
-            ReleaseDebugSymbol(symbol);
-		}
-        else {
-            // Fallback: Just the address
-            symbols[i] = __calloc_r(__clib4, 1, 20); // Enough for "0x<hex>"
-            if (symbols[i]) {
-                snprintf(symbols[i], 20, "%p", buffer[i]);
-            }
+    for (i = 0; i < size; i++) {
+        size_t len = line_length(__backtrace_line(buffer[i], line, sizeof(line)), sizeof(line));
+
+        /* What is known about an address can have changed since the sizes
+         * were added up: a line that became longer is cut to the room left. */
+        if (room == 0) {
+            symbols[i] = (char *) &symbols[size] + total;
+            continue;
         }
+        if (len + 1 > room)
+            len = room - 1;
+
+        memcpy(text, line, len);
+        text[len] = '\0';
+        symbols[i] = text;
+
+        text += len + 1;
+        room -= len + 1;
     }
 
     return symbols;
