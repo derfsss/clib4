@@ -33,14 +33,5 @@ __waitselect(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fd
 int
 waitselect(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, struct timeval *timeout,
            unsigned long *signal_mask) {
-    /* An fd_set holds FD_SETSIZE descriptors. */
-    if (num_fds > FD_SETSIZE) {
-        if (signal_mask != NULL)
-            (*signal_mask) = 0;
-
-        __set_errno(EINVAL);
-        return -1;
-    }
-
     return __waitselect(num_fds, read_fds, write_fds, except_fds, timeout, signal_mask);
 }
