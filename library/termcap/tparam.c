@@ -101,14 +101,16 @@ tparam1(const char *string, char *outstring, int len, char *up, char *left, regi
                         goto onedigit;
                     if (tem < 100)
                         goto twodigit;
-                    break;
+                    /* Three digits or more. */
+                    /* FALLTHROUGH */
                 case '3':        /* %3 means output in decimal, 3 digits.  */
                     if (tem > 999) {
                         *op++ = tem / 1000 + '0';
                         tem %= 1000;
                     }
                     *op++ = tem / 100 + '0';
-                    break;
+                    /* The last two digits. */
+                    /* FALLTHROUGH */
                 case '2':        /* %2 means output in decimal, 2 digits.  */
                 twodigit:
                     tem %= 100;
@@ -125,10 +127,11 @@ tparam1(const char *string, char *outstring, int len, char *up, char *left, regi
                         *op++ = tem / 96;
                         tem %= 96;
                     }
-                    break;
+                    /* FALLTHROUGH */
                 case '+':        /* %+x means add character code of char x.  */
                     tem += *p++;
-                    break;
+                    /* Output the sum as a character. */
+                    /* FALLTHROUGH */
                 case '.':        /* %. means output as character.  */
                     if (left) {
                         /* If want to forbid output of 0 and \n and \t,
@@ -142,7 +145,8 @@ tparam1(const char *string, char *outstring, int len, char *up, char *left, regi
                         }
                     }
                     *op++ = tem ? tem : 0200;
-                    break;
+                    /* The argument is used up. */
+                    /* FALLTHROUGH */
                 case 'f':        /* %f means discard next arg.  */
                     argp++;
                     break;
