@@ -11,6 +11,8 @@
 char *
 mkdtemp(char *name_template) {
     char *result = NULL;
+    size_t len;
+    int retries = 100;
 
     ENTER();
 
@@ -25,17 +27,29 @@ mkdtemp(char *name_template) {
         goto out;
     }
 
-    if (mktemp(name_template) == NULL) {
-        SHOWMSG("could not pick a temp name");
+    /* The template has to end in six 'X' (POSIX). */
+    len = strlen(name_template);
+    if (len < 6 || memcmp(name_template + len - 6, "XXXXXX", 6) != 0) {
+        SHOWMSG("the template does not end in XXXXXX");
+        __set_errno(EINVAL);
         goto out;
     }
 
-    if (mkdir(name_template, 0700) == -1) {
-        SHOWMSG("could not create directory");
-        goto out;
-    }
+    /* mkdir() tells whether the name was free, so that no other program
+       can take it between a test and the creation. A name that exists
+       calls for another try. */
+    do {
+        __randname(name_template + len - 6);
 
-    result = name_template;
+        if (mkdir(name_template, 0700) == 0) {
+            result = name_template;
+            goto out;
+        }
+    } while (--retries > 0 && __get_errno() == EEXIST);
+
+    SHOWMSG("could not create directory");
+
+    memcpy(name_template + len - 6, "XXXXXX", 6);
 
 out:
 

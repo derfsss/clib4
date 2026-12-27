@@ -15,7 +15,6 @@
 int
 mkostemps(char *template, int len, int flags) {
     size_t l = strlen(template);
-    struct name_translation_info name_template_nti;
     struct _clib4 *__clib4 = __CLIB4;
 
     __follow_current_dir(__clib4);
@@ -28,11 +27,9 @@ mkostemps(char *template, int len, int flags) {
     flags -= flags & O_ACCMODE;
     int fd, retries = 100;
     do {
+        /* open() translates a Unix path by itself. The name stays in the
+           caller's buffer, which is where the caller looks for it. */
         __randname(template + l - len - 6);
-        if (__clib4->__unix_path_semantics) {
-            if (__translate_unix_to_amiga_path_name((char const **) &template, &name_template_nti) != 0)
-                return -1;
-        }
 
         if ((fd = open(template, flags | O_RDWR | O_CREAT | O_EXCL, 0600)) >= 0)
             return fd;
