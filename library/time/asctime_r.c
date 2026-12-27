@@ -85,10 +85,21 @@ __asctime_r(const struct tm *tm, char *buffer, size_t buffer_size) {
     add_to_string(buffer, buffer_size, b, &offset);
     add_to_string(buffer, buffer_size, " ", &offset);
 
-    if (1 <= tm->tm_mday && tm->tm_mday <= 31)
+    if (1 <= tm->tm_mday && tm->tm_mday <= 31) {
         b = __number_to_string((unsigned int) tm->tm_mday, number, sizeof(number), 2);
-    else
+
+        /* The day is "%3d" in the definition of asctime() (C11 7.27.3.1):
+           a day below 10 has a space before it, not a 0. */
+        if (tm->tm_mday < 10) {
+            number[0] = ' ';
+            number[1] = (char) ('0' + tm->tm_mday);
+            number[2] = '\0';
+
+            b = number;
+        }
+    } else {
         b = "--";
+    }
 
     add_to_string(buffer, buffer_size, b, &offset);
     add_to_string(buffer, buffer_size, " ", &offset);
