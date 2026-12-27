@@ -25,6 +25,7 @@ realloc(void *ptr, size_t size) {
     allocator = __get_wmem_allocator(__clib4);
     if (allocator == NULL) {
         __memory_unlock(__clib4);
+        __set_errno_r(__clib4, ENOMEM);
         return NULL;
     }
 
@@ -35,8 +36,12 @@ realloc(void *ptr, size_t size) {
 
     __memory_unlock(__clib4);
 
-    if (result == NULL)
+    /* The size is never 0 here, so NULL always means that there is no
+       memory; the old block is still valid. */
+    if (result == NULL) {
         SHOWMSG("ouch! realloc failed");
+        __set_errno_r(__clib4, ENOMEM);
+    }
 
     return result;
 }
