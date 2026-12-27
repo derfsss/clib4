@@ -26,7 +26,9 @@ fsetpos(FILE *stream, fpos_t *pos) {
         return result;
     }
 
-    if (fseek(stream, (long int) (*pos), SEEK_SET) == CHANGE_FILE_ERROR && __get_errno() != OK) {
+    /* fseek() returns 0 when it succeeds. Its result decides, not errno,
+       which may hold the error of an earlier call. */
+    if (fseek(stream, (long int) (*pos), SEEK_SET) != OK) {
         SHOWMSG("fseek failed");
         goto out;
     }

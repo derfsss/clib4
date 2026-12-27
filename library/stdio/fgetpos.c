@@ -27,8 +27,10 @@ fgetpos(FILE *stream, fpos_t *pos) {
         return result;
     }
 
+    /* ftell() returns -1 when it fails. Its result decides, not errno,
+       which may hold the error of an earlier call. */
     position = ftell(stream);
-    if (position == CHANGE_FILE_ERROR && __get_errno() != OK) {
+    if (position < 0) {
         SHOWMSG("ftell() didn't work.");
 
         goto out;
