@@ -38,14 +38,18 @@
 #define SLASH '/'
 #define COMMA ','
 
-#if !defined(DEBUG) && !defined(USE_8BIT_CHAR)
+/* A pattern is kept in 16-bit characters: the marks for a meta character and
+ * for a quoted one need bits of their own, above the 8 bits of the character.
+ * With 8-bit characters the marks change the character itself: a quoted '-'
+ * becomes 'm', and a character above 0x7f loses its top bit. */
+#ifndef USE_8BIT_CHAR
 
 #define M_QUOTE 0x8000
 #define M_PROTECT 0x4000
 #define M_MASK 0xffff
 #define M_ASCII 0x00ff
 
-typedef u_short char;
+typedef u_short Char;
 
 #else
 
@@ -54,10 +58,12 @@ typedef u_short char;
 #define M_MASK 0xff
 #define M_ASCII 0x7f
 
+typedef char Char;
+
 #endif
 
-#define CHAR(c) ((char)((c)&M_ASCII))
-#define META(c) ((char)((c) | M_QUOTE))
+#define CHAR(c) ((Char)((c)&M_ASCII))
+#define META(c) ((Char)((c) | M_QUOTE))
 #define M_ALL META('*')
 #define M_END META(']')
 #define M_NOT META('!')
@@ -69,41 +75,41 @@ typedef u_short char;
 /**********************************************************************
  * Static functions used in glob()                                  
  **********************************************************************/
-static int glob0(const char *pattern, glob_t *pglob);
+static int glob0(const Char *pattern, glob_t *pglob);
 
-static int globexp1(const char *pattern, glob_t *pglob);
+static int globexp1(const Char *pattern, glob_t *pglob);
 
-static int globexp2(const char *ptr, const char *pattern, glob_t *pglob, int *rv);
+static int globexp2(const Char *ptr, const Char *pattern, glob_t *pglob, int *rv);
 
-static const char *globtilde(const char *pattern, char *patbuf, size_t patsize, glob_t *pglob);
+static const Char *globtilde(const Char *pattern, Char *patbuf, size_t patsize, glob_t *pglob);
 
 static int compare(const void *p, const void *q);
 
-static int glob1(char *pattern, glob_t *pglob, size_t *limit);
+static int glob1(Char *pattern, glob_t *pglob, size_t *limit);
 
-static int glob2(char *pathbuf, char *pathend, char *pathlim, char *pattern, glob_t *pglob, size_t *limit);
+static int glob2(Char *pathbuf, Char *pathend, Char *pathlim, Char *pattern, glob_t *pglob, size_t *limit);
 
 static int
-glob3(char *pathbuf, char *pathend, char *pathlim, char *pattern, char *restpattern, glob_t *pglob, size_t *limit);
+glob3(Char *pathbuf, Char *pathend, Char *pathlim, Char *pattern, Char *restpattern, glob_t *pglob, size_t *limit);
 
-static DIR *g_opendir(char *str, glob_t *pglob);
+static DIR *g_opendir(Char *str, glob_t *pglob);
 
-static int g_lstat(char *fn, struct STAT *sb, glob_t *pglob);
+static int g_lstat(Char *fn, struct STAT *sb, glob_t *pglob);
 
-static int g_stat(char *fn, struct STAT *sb, glob_t *pglob);
+static int g_stat(Char *fn, struct STAT *sb, glob_t *pglob);
 
-static char *g_strchr(const char *str, int ch);
+static Char *g_strchr(const Char *str, int ch);
 
-static int g_Ctoc(const char *str, char *buf, size_t len);
+static int g_Ctoc(const Char *str, char *buf, size_t len);
 
-static int globextend(const char *path, glob_t *pglob, size_t *limit);
+static int globextend(const Char *path, glob_t *pglob, size_t *limit);
 
-static int match(char *name, char *pat, char *patend);
+static int match(Char *name, Char *pat, Char *patend);
 
 /**********************************************************************/
 
 static DIR *
-g_opendir(char *str, glob_t *pglob) {
+g_opendir(Char *str, glob_t *pglob) {
     char buf[MAXPATHLEN] = {0};
 
     if (!*str) {
@@ -123,7 +129,7 @@ g_opendir(char *str, glob_t *pglob) {
 }
 
 static int
-g_lstat(char *fn, struct STAT *sb, glob_t *pglob) {
+g_lstat(Char *fn, struct STAT *sb, glob_t *pglob) {
     char buf[MAXPATHLEN] = {0};
 
     if (g_Ctoc(fn, buf, sizeof(buf)))
@@ -134,7 +140,7 @@ g_lstat(char *fn, struct STAT *sb, glob_t *pglob) {
 }
 
 static int
-g_stat(char *fn, struct STAT *sb, glob_t *pglob) {
+g_stat(Char *fn, struct STAT *sb, glob_t *pglob) {
     char buf[MAXPATHLEN] = {0};
 
     if (g_Ctoc(fn, buf, sizeof(buf)))
@@ -144,18 +150,18 @@ g_stat(char *fn, struct STAT *sb, glob_t *pglob) {
     return (stat(buf, sb));
 }
 
-static char *
-g_strchr(const char *str, int ch) {
+static Char *
+g_strchr(const Char *str, int ch) {
     do {
         if (*str == ch)
             /* LINTED this is libc's definition! */
-            return (char *) str;
+            return (Char *) str;
     } while (*str++);
     return NULL;
 }
 
 static int
-g_Ctoc(const char *str, char *buf, size_t len) {
+g_Ctoc(const Char *str, char *buf, size_t len) {
     char *dc;
 
     if (len == 0)
@@ -168,9 +174,9 @@ g_Ctoc(const char *str, char *buf, size_t len) {
 }
 
 static int
-match(char *name, char *pat, char *patend) {
+match(Char *name, Char *pat, Char *patend) {
     int ok, negate_range;
-    char c, k;
+    Char c, k;
 
     while (pat < patend) {
         c = *pat++;
@@ -213,12 +219,12 @@ match(char *name, char *pat, char *patend) {
 }
 
 static int
-globextend(const char *path, glob_t *pglob, size_t *limit) {
+globextend(const Char *path, glob_t *pglob, size_t *limit) {
     char **pathv;
     int i;
     size_t newsize, len;
     char *copy;
-    const char *p;
+    const Char *p;
 
     newsize = sizeof(*pathv) * (2 + pglob->gl_pathc + pglob->gl_offs);
     pathv = pglob->gl_pathv ? realloc(pglob->gl_pathv, newsize) : malloc(newsize);
@@ -255,8 +261,8 @@ globextend(const char *path, glob_t *pglob, size_t *limit) {
 }
 
 static int
-glob1(char *pattern, glob_t *pglob, size_t *limit) {
-    char pathbuf[MAXPATHLEN + 1] = {0};
+glob1(Char *pattern, glob_t *pglob, size_t *limit) {
+    Char pathbuf[MAXPATHLEN + 1] = {0};
 
     /* A null pathname is invalid -- POSIX 1003.1 sect. 2.4. */
     if (*pattern == EOS)
@@ -265,14 +271,14 @@ glob1(char *pattern, glob_t *pglob, size_t *limit) {
 	 * we save one character so that we can use ptr >= limit,
 	 * in the general case when we are appending non nul chars only.
 	 */
-    return (glob2(pathbuf, pathbuf, pathbuf + sizeof(pathbuf) - 1, pattern,
+    return (glob2(pathbuf, pathbuf, pathbuf + (sizeof(pathbuf) / sizeof(*pathbuf)) - 1, pattern,
                   pglob, limit));
 }
 
 static int
-glob2(char *pathbuf, char *pathend, char *pathlim, char *pattern, glob_t *pglob, size_t *limit) {
+glob2(Char *pathbuf, Char *pathend, Char *pathlim, Char *pattern, glob_t *pglob, size_t *limit) {
     struct STAT sb;
-    char *p, *q;
+    Char *p, *q;
     int anymeta;
 
     /*
@@ -327,7 +333,7 @@ glob2(char *pathbuf, char *pathend, char *pathlim, char *pattern, glob_t *pglob,
 }
 
 static int
-glob3(char *pathbuf, char *pathend, char *pathlim, char *pattern, char *restpattern, glob_t *pglob, size_t *limit) {
+glob3(Char *pathbuf, Char *pathend, Char *pathlim, Char *pattern, Char *restpattern, glob_t *pglob, size_t *limit) {
     struct dirent *dp;
     DIR *dirp;
     int error;
@@ -377,7 +383,7 @@ glob3(char *pathbuf, char *pathend, char *pathlim, char *pattern, char *restpatt
     void *))) readdir;
     while ((dp = (*readdirfunc)(dirp)) != NULL) {
         u_char *sc;
-        char *dc;
+        Char *dc;
 
         /* Initial DOT must be matched literally. */
         if (dp->d_name[0] == DOT && *pattern != DOT)
@@ -432,11 +438,11 @@ glob3(char *pathbuf, char *pathend, char *pathlim, char *pattern, char *restpatt
 }
 
 static int
-globexp2(const char *ptr, const char *pattern, glob_t *pglob, int *rv) {
+globexp2(const Char *ptr, const Char *pattern, glob_t *pglob, int *rv) {
     int i;
-    char *lm, *ls;
-    const char *pe, *pm, *pl;
-    char patbuf[MAXPATHLEN + 1] = {0};
+    Char *lm, *ls;
+    const Char *pe, *pm, *pl;
+    Char patbuf[MAXPATHLEN + 1] = {0};
 
     /* copy part up to the brace */
     for (lm = patbuf, pm = pattern; pm != ptr; *lm++ = *pm++)
@@ -534,14 +540,14 @@ globexp2(const char *ptr, const char *pattern, glob_t *pglob, int *rv) {
     return 0;
 }
 
-static const char *
-globtilde(const char *pattern, char *patbuf, size_t patsize, glob_t *pglob) {
+static const Char *
+globtilde(const Char *pattern, Char *patbuf, size_t patsize, glob_t *pglob) {
     struct passwd *pwd;
     const char *h;
-    const char *p;
-    char *b;
+    const Char *p;
+    Char *b;
     char *d;
-    char *pend = &patbuf[patsize / sizeof(char)];
+    Char *pend = &patbuf[patsize / sizeof(Char)];
 
     pend--;
 
@@ -599,10 +605,10 @@ globtilde(const char *pattern, char *patbuf, size_t patsize, glob_t *pglob) {
 }
 
 static int
-glob0(const char *pattern, glob_t *pglob) {
-    const char *qpatnext;
+glob0(const Char *pattern, glob_t *pglob) {
+    const Char *qpatnext;
     int c, error, oldpathc;
-    char *bufnext, patbuf[MAXPATHLEN + 1] = {0};
+    Char *bufnext, patbuf[MAXPATHLEN + 1] = {0};
     size_t limit = 0;
 
     if ((qpatnext = globtilde(pattern, patbuf, sizeof(patbuf),
@@ -687,15 +693,15 @@ glob0(const char *pattern, glob_t *pglob) {
 }
 
 static int
-globexp1(const char *pattern, glob_t *pglob) {
-    const char *ptr = pattern;
+globexp1(const Char *pattern, glob_t *pglob) {
+    const Char *ptr = pattern;
     int rv;
 
     /* Protect a single {}, for find(1), like csh */
     if (pattern[0] == LBRACE && pattern[1] == RBRACE && pattern[2] == EOS)
         return glob0(pattern, pglob);
 
-    while ((ptr = (const char *) g_strchr(ptr, LBRACE)) != NULL)
+    while ((ptr = (const Char *) g_strchr(ptr, LBRACE)) != NULL)
         if (!globexp2(ptr, pattern, pglob, &rv))
             return rv;
 
@@ -711,7 +717,7 @@ int
 glob(const char *pattern, int flags, int (*errfunc)(const char *epath, int eerrno), glob_t *pglob) {
     const u_char *patnext;
     int c;
-    char *bufnext, *bufend, patbuf[MAXPATHLEN + 1] = {0};
+    Char *bufnext, *bufend, patbuf[MAXPATHLEN + 1] = {0};
 
     ENTER();
 
