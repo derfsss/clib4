@@ -8,7 +8,10 @@
 
 static void
 sem_setup(struct sem *s) {
-    s->semval = 1;
+    /* A new semaphore starts at 0, as on Linux, the BSDs and System V
+       (POSIX leaves the value open): ported code posts to a new set, or
+       waits for zero on it, without a SETVAL first. */
+    s->semval = 0;
     s->sempid = 0;
     s->semncnt = 0;
     s->semzcnt = 0;
