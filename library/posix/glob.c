@@ -106,9 +106,13 @@ static DIR *
 g_opendir(char *str, glob_t *pglob) {
     char buf[MAXPATHLEN] = {0};
 
-    if (!*str)
-        (void) strlcpy(buf, ".", sizeof(buf));
-    else {
+    if (!*str) {
+        /* The current directory. With AmigaDOS path names that is "", and
+           "." would be a file of that name; with Unix path names, and for
+           the functions of the caller, it is ".". */
+        if ((pglob->gl_flags & GLOB_ALTDIRFUNC) || __CLIB4->__unix_path_semantics)
+            (void) strlcpy(buf, ".", sizeof(buf));
+    } else {
         if (g_Ctoc(str, buf, sizeof(buf)))
             return NULL;
     }
