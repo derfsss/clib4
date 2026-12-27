@@ -14,16 +14,18 @@ set_console_termios(struct fd *fd, struct termios *new_tios) {
 
     /* TODO: Check for some "impossible" combinations here? */
 
+    /* Not a console, whatever the settings the caller passed were read from. */
     old_tios = __get_termios(fd);
-    if (old_tios == NULL)
+    if (old_tios == NULL || old_tios->type != TIOST_CONSOLE) {
+        __set_errno(ENOTTY);
         goto out;
-
-    if (old_tios->type != TIOST_CONSOLE)
-        goto out;
+    }
 
     file = __resolve_fd_file(fd);
-    if (file == BZERO)
+    if (file == BZERO) {
+        __set_errno(EIO);
         goto out;
+    }
 
     if (FLAG_IS_CLEAR(new_tios->c_lflag, ICANON)) {
         SetMode(file, DOSTRUE); /* Set Raw = Non-Canonical mode. */
@@ -68,6 +70,11 @@ tcsetattr(int file_descriptor, int how, struct termios *tios) {
         SHOWMSG("tcsetattr() was not called with a file descriptor.\n");
 
         __set_errno(EBADF);
+        goto out;
+    }
+
+    if (how != TCSANOW && how != TCSADRAIN && how != TCSAFLUSH) {
+        __set_errno(EINVAL);
         goto out;
     }
 
@@ -116,10 +123,8 @@ tcsetattr(int file_descriptor, int how, struct termios *tios) {
             }
         }
 
-        if (set_console_termios(fd, tios) != OK) {
-            __set_errno(EIO);
-            goto out;
-        }
+        if (set_console_termios(fd, tios) != OK)
+            goto out; /* errno is set */
     } else {
         __set_errno(ENOTTY);
         goto out;
