@@ -24,7 +24,10 @@ CreatePort(CONST_STRPTR name, LONG pri) {
     if (pri < -128 || pri > 127)
         goto out;
 
-    result = AllocSysObjectTags(ASOT_PORT, ASOPORT_AllocSig, FALSE, ASOPORT_Signal, SIGB_SINGLE, TAG_DONE);
+    /* A signal of its own for each port, which FreeSysObject() releases with
+       the port. (SIGB_SINGLE is the signal exec waits with, for a semaphore
+       for example, and all ports would share it.) */
+    result = AllocSysObjectTags(ASOT_PORT, ASOPORT_AllocSig, TRUE, TAG_DONE);
     if (result != NULL && name != NULL) {
         result->mp_Node.ln_Name = (char *) name;
         result->mp_Node.ln_Pri = pri;
