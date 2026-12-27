@@ -18,6 +18,12 @@ getlogin_r(char *name, size_t size) {
 
     ENTER();
 
+    /* The result is 0 or an error number: errno is not how this function reports. */
+    if (name == NULL || size == 0) {
+        RETURN(ERANGE);
+        return ERANGE;
+    }
+
     STRPTR login = __ensure_usergroup_library(__CLIB4) ? __getlogin() : NULL;
     if (login == NULL) {
         len = GetVar("USER", name, size, 0);
@@ -31,15 +37,13 @@ getlogin_r(char *name, size_t size) {
                 strcpy(name, "anonymous");
                 goto out;
             }
-            __set_errno(ERANGE);
-            result = -1;
+            result = ERANGE;
             goto out;
         }
 
         len = IoErr();  /* Get the real length of the variable */
         if ((size_t) len >= size) {
-            __set_errno(ERANGE);
-            result = -1;
+            result = ERANGE;
             goto out;
         }
 
@@ -52,7 +56,13 @@ getlogin_r(char *name, size_t size) {
         }
     }
     else {
-        strlcpy(name, login, size);
+        /* A name that does not fit is an error, not a shorter name. */
+        if (strlen(login) >= size) {
+            result = ERANGE;
+            goto out;
+        }
+
+        strcpy(name, login);
     }
 
     __check_abort();
