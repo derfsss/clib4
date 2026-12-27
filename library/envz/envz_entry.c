@@ -19,11 +19,16 @@ char *
 envz_entry(const char *envz, size_t envz_len, const char *name) {
     char *buf_ptr = (char *) envz;
     size_t buf_len = envz_len;
+    size_t name_len = strlen(name);
 
     while (buf_len) {
         if (_buf_findstr(name, &buf_ptr, &buf_len)) {
             if (buf_ptr) {
-                if (*buf_ptr == '=' || *buf_ptr == '\0') {
+                const char *start = buf_ptr - name_len;
+
+                /* The name is the name of an entry only where an entry starts:
+                   "FOO" is not the entry "AFOO=1". */
+                if ((start == envz || start[-1] == '\0') && (*buf_ptr == '=' || *buf_ptr == '\0')) {
                     buf_ptr--;
 
                     /* Move buf_ptr back to start of entry. */
