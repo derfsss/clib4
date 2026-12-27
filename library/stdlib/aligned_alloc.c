@@ -13,9 +13,10 @@ void *
 aligned_alloc(size_t align, size_t size) {
     ENTER();
 
-    /* size must be a multiple of align */
-    if ((align & -align) != align) {
+    /* The alignment must be a power of two; 0 is not an alignment (C17 7.22.3.1). */
+    if (align == 0 || (align & -align) != align) {
         __set_errno(EINVAL);
+        RETURN(NULL);
         return NULL;
     }
 
