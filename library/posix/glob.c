@@ -513,9 +513,13 @@ globexp2(const char *ptr, const char *pattern, glob_t *pglob, int *rv) {
                     for (pl = pe + 1; (*lm++ = *pl++) != EOS;)
                         continue;
 
-                    /* Expand the current pattern */
+                    /* Expand the current pattern. That this alternative matches
+                     * nothing is not an error, the others may match; any other
+                     * error ends the expansion and is the result. */
 
                     *rv = globexp1(patbuf, pglob);
+                    if (*rv != 0 && *rv != GLOB_NOMATCH)
+                        return 0;
 
                     /* move after the comma, to the next string */
                     pl = pm + 1;
@@ -746,9 +750,15 @@ glob(const char *pattern, int flags, int (*errfunc)(const char *epath, int eerrn
     *bufnext = EOS;
 
     int result;
-    if (flags & GLOB_BRACE)
+    if (flags & GLOB_BRACE) {
+        int oldpathc = pglob->gl_pathc;
+
         result = globexp1(patbuf, pglob);
-    else
+
+        /* No alternative matched anything (with GLOB_NOCHECK each one adds its pattern). */
+        if (result == 0 && pglob->gl_pathc == oldpathc)
+            result = GLOB_NOMATCH;
+    } else
         result = glob0(patbuf, pglob);
 
     RETURN(result);
