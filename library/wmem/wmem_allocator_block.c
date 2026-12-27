@@ -177,6 +177,11 @@ typedef struct _wmem_block_chunk_t {
     uint32_t len: 29;
 } wmem_block_chunk_t;
 
+/* The length of a jumbo chunk. 'len' has 29 bits, so from 512 MB up it cannot
+ * hold the length. A jumbo chunk is alone in its block and so has no chunk
+ * before it: its 'prev', all 32 bits of it, holds the length instead. */
+#define WMEM_JUMBO_LEN(CHUNK) ((CHUNK)->prev)
+
 /* Handy macros for navigating the chunks in a block as if they were a
  * doubly-linked list. */
 #define WMEM_CHUNK_PREV(CHUNK) ((CHUNK)->prev \
@@ -995,8 +1000,8 @@ wmem_block_alloc_jumbo(wmem_block_allocator_t *allocator, const size_t size, con
     chunk->last = true;
     chunk->used = true;
     chunk->jumbo = true;
-    chunk->len = total_len - WMEM_BLOCK_HEADER_SIZE;
-    chunk->prev = 0;
+    chunk->len = 0;
+    WMEM_JUMBO_LEN(chunk) = total_len - WMEM_BLOCK_HEADER_SIZE;
     void *data = (void*)align_address((uintptr_t)chunk + WMEM_CHUNK_HEADER_SIZE + sizeof(wmem_block_pre_t), alignment);
 
     wmem_block_pre_t *pre = WMEM_DATA_TO_PRE(data);
@@ -1026,7 +1031,7 @@ wmem_block_realloc_jumbo(wmem_block_allocator_t *allocator,
                          void *ptr,
                          const size_t size, const size_t alignment) {
     wmem_block_chunk_t *chunk = WMEM_DATA_TO_PRE(ptr)->chunk;
-    size_t old_size = chunk->len - ((uintptr_t)ptr - (uintptr_t)chunk);
+    size_t old_size = WMEM_JUMBO_LEN(chunk) - ((uintptr_t)ptr - (uintptr_t)chunk);
 
     if(old_size < size) {
         void *new_ptr = wmem_block_alloc_jumbo(allocator, size, alignment);
@@ -1049,7 +1054,9 @@ static size_t
 wmem_block_size(void *private_data, const void *ptr) {
     (void) private_data;
     wmem_block_chunk_t *chunk = WMEM_DATA_TO_PRE(ptr)->chunk;
-    return chunk->len - ((uintptr_t)ptr - (uintptr_t)chunk);
+    size_t len = chunk->jumbo ? WMEM_JUMBO_LEN(chunk) : chunk->len;
+
+    return len - ((uintptr_t)ptr - (uintptr_t)chunk);
 }
 
 /* A chunk for a request aligned beyond WMEM_ALIGN_AMOUNT is cut with room for
@@ -1435,9 +1442,9 @@ wmem_block_dump(void *private_data) {
             DebugPrintF("[clib4 dump] block %3lu @0x%08lx: JUMBO, chunk len %lu bytes (used)\n",
                         (unsigned long) n_blocks,
                         (unsigned long) (uintptr_t) block,
-                        (unsigned long) chunk->len);
+                        (unsigned long) WMEM_JUMBO_LEN(chunk));
             n_jumbo++;
-            jumbo_bytes += chunk->len;
+            jumbo_bytes += WMEM_JUMBO_LEN(chunk);
             continue;
         }
 
