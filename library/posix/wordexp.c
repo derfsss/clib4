@@ -688,6 +688,13 @@ parse_arith (char **word, size_t *word_length, size_t *max_length,
 	  break;
 
 	case '`':
+	  /* A command substitution, also inside $((...)) */
+	  if (flags & WRDE_NOCMD)
+	    {
+	      free (expr);
+	      return WRDE_CMDSUB;
+	    }
+
 	  (*offset)++;
 	  error = parse_backtick (&expr, &expr_length, &expr_maxlen,
 				  words, offset, flags, NULL, NULL, NULL);
