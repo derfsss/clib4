@@ -430,7 +430,8 @@ __termios_console_hook(struct _clib4 *__clib4, struct fd *fd, struct file_action
 
             SHOWMSG("file_action_seek");
 
-            fam->fam_Error = EINVAL;
+            /* A terminal has no position: the error for "not seekable". */
+            fam->fam_Error = ESPIPE;
             goto out;
 
         case file_action_set_blocking:
