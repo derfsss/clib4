@@ -252,6 +252,8 @@ gethex(const char **sp, const FPI *fpi, int32_t *exp, _Bigint **bp, int sign, lo
             }
             Bfree(b);
             *bp = 0;
+            /* The value is too small for the type and is rounded to zero. */
+            __set_errno(ERANGE);
             return STRTOG_Zero | STRTOG_Inexlo | STRTOG_Underflow;
         }
         k = n - 1;
