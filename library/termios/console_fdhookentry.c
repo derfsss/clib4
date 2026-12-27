@@ -348,18 +348,17 @@ __termios_console_hook(struct _clib4 *__clib4, struct fd *fd, struct file_action
                 actual_out = fam->fam_Size;
             }
 
-            /* Note. When output processing is enabled, write() can return _more_ than the data length. */
             if (actual_out > 0) {
                 result = Write(file, buffer, actual_out);
             } else {
                 result = 0;
             }
 
-            if (buffer == fam->fam_Data)
-                buffer = NULL; /* Must do this to avoid freeing the user data. */
-
             if (result == ERROR) {
                 D(("write failed ioerr=%ld", IoErr()));
+
+                if (buffer == fam->fam_Data)
+                    buffer = NULL; /* Must do this to avoid freeing the user data. */
 
                 fam->fam_Error = __translate_io_error_to_errno(IoErr());
                 goto out;
@@ -367,6 +366,47 @@ __termios_console_hook(struct _clib4 *__clib4, struct fd *fd, struct file_action
 
             if (FLAG_IS_SET(fd->fd_Flags, FDF_CACHE_POSITION))
                 fd->fd_Position += (ULONG) result;
+
+            /* With output processing, what was written is not what the caller
+               passed: a NL can be two bytes, a CR none. write() returns the
+               number of the caller's bytes that were written, which is never
+               more than it was asked to write. */
+            if (buffer != fam->fam_Data) {
+                if (result >= actual_out) {
+                    result = fam->fam_Size;
+                } else {
+                    /* Only a part was written: count the caller's bytes that are in it whole. */
+                    unsigned char byte_out;
+                    int i, out = 0, used = 0;
+
+                    for (i = 0; i < fam->fam_Size; i++) {
+                        int len = 1;
+
+                        byte_out = fam->fam_Data[i];
+
+                        if (FLAG_IS_SET(tios->c_oflag, ONLRET) && byte_out == CR) {
+                            len = 0;
+                        } else {
+                            if ((tios->c_oflag & (OCRNL | ONOCR)) != 0 && byte_out == CR)
+                                byte_out = NL;
+
+                            if (FLAG_IS_SET(tios->c_oflag, ONLCR) && byte_out == NL)
+                                len = 2;
+                        }
+
+                        if (out + len > result)
+                            break;
+
+                        out += len;
+                        used = i + 1;
+                    }
+
+                    result = used;
+                }
+            }
+
+            if (buffer == fam->fam_Data)
+                buffer = NULL; /* Must do this to avoid freeing the user data. */
 
             break;
 
