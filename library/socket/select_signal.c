@@ -179,6 +179,20 @@ is_stdio_file(struct fd *fd) {
                    FLAG_IS_CLEAR(fd->fd_Flags, FDF_PIPE));
 }
 
+/* Is this descriptor on NIL:? dos.library handles that itself, without a
+ * handler, and fh_MsgPort is NULL. Reads and writes never wait (as
+ * WaitForData() has it): a read returns the end of the file at once. */
+static BOOL
+is_nil_file(struct fd *fd) {
+    BPTR file;
+
+    if (FLAG_IS_SET(fd->fd_Flags, FDF_IS_SOCKET) || FLAG_IS_SET(fd->fd_Flags, FDF_IS_DIRECTORY))
+        return FALSE;
+
+    file = __resolve_fd_file(fd);
+    return (BOOL) (file != BZERO && ((struct FileHandle *) BADDR(file))->fh_MsgPort == NULL);
+}
+
 static void
 map_descriptor_sets(
         struct _clib4 *__clib4,
@@ -275,7 +289,7 @@ map_descriptor_sets(
                     SET_FLAG(fd->fd_Flags, FDF_STDIN_AS_SOCKET);
                 }
 
-                if (FLAG_IS_SET(fd->fd_Flags, FDF_IS_INTERACTIVE) || FLAG_IS_SET(fd->fd_Flags, FDF_POLL)) {
+                if (FLAG_IS_SET(fd->fd_Flags, FDF_IS_INTERACTIVE) || FLAG_IS_SET(fd->fd_Flags, FDF_POLL) || is_nil_file(fd)) {
 #ifdef SOCKET_DEBUG
                     SHOWMSG("this is an interactive / poll stream");
 #endif
@@ -1315,6 +1329,9 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                                 else if (pipe_state == PIPE_INPUT_NONE) {
                                     /* Nothing to read yet */
                                 }
+                                else if (is_nil_file(fd)) {
+                                    got_input = TRUE;
+                                }
                                 /* poll() marks every descriptor it watches with FDF_POLL. Before,
                                  * all of them were tested with Input(), the process's own stdin,
                                  * which says nothing about any other descriptor. */
@@ -1598,6 +1615,9 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                             if (pipe_state != PIPE_INPUT_UNKNOWN) {
                                 if (pipe_state == PIPE_INPUT_READY || pipe_state == PIPE_INPUT_NO_WRITER)
                                     got_input = TRUE;
+                            }
+                            else if (is_nil_file(fd)) {
+                                got_input = TRUE;
                             }
                             /* A console is asked first, also for poll() and with the
                              * NON_BLOCKING flag that stdin gets here: it is readable with a
