@@ -120,12 +120,11 @@ ifaddrs_add(struct ifawrap *ifawrap, char *name, unsigned int flags,
 
 int
 getifaddrs(struct ifaddrs **ifap) {
-    unsigned int success = 0;
+    int result = ERROR;
 
     struct List *netiflist = NULL;
     struct Node *node = NULL;
     struct ifawrap _ifawrap, *ifawrap = &_ifawrap;
-    size_t addrlen;
 
     DECLARE_SOCKETBASE();
 
@@ -134,80 +133,104 @@ getifaddrs(struct ifaddrs **ifap) {
     if (!__ensure_socket_library(__socket_clib4))
         return ERROR;
 
+    if (ifap == NULL) {
+        __set_errno(EFAULT);
+        return ERROR;
+    }
+
     memset(ifawrap, 0, sizeof(*ifawrap));
 
     netiflist = ObtainInterfaceList();
     if (netiflist != NULL) {
-        node = GetHead(netiflist);
-        if (node != NULL) {
-            while (node != NULL) {
-                if (node->ln_Name != NULL) {
-                    UBYTE hwAddress[IF_NAMESIZE] = {0};
-                    LONG mtu, metric, state, bindType, index, debug;
-                    ULONG packetsReceived, packetsSent, badData, overruns;
-                    struct sockaddr localAddress, destinationAddress, broadcastAddress;
-                    struct sockaddr_in netmask, primaryDns, secondaryDns;
-                    unsigned int flags = 0;
-                    // FOUND ONE
-                    long querySuccess = QueryInterfaceTags(node->ln_Name,
-                                                         IFQ_HardwareAddress, &hwAddress,
-                                                         IFQ_HardwareMTU, &mtu,
-                                                         IFQ_DeviceUnit, &index,
-                                                         IFQ_PacketsReceived, &packetsReceived,
-                                                         IFQ_PacketsSent, &packetsSent,
-                                                         IFQ_BadData, &badData,
-                                                         IFQ_Overruns, &overruns,
-                                                         IFQ_Address, &localAddress,
-                                                         IFQ_DestinationAddress, &destinationAddress,
-                                                         IFQ_BroadcastAddress, &broadcastAddress,
-                                                         IFQ_NetMask, &netmask,
-                                                         IFQ_Metric, &metric,
-                                                         IFQ_State, &state,
-                                                         IFQ_GetDebugMode, &debug,
-                                                         IFQ_AddressBindType, &bindType,
-                                                         IFQ_PrimaryDNSAddress, &primaryDns,
-                                                         IFQ_SecondaryDNSAddress, &secondaryDns,
-                                                         TAG_DONE);
-                    if (querySuccess) {
-                        struct ifa_data stats;
-                        stats.ifa_mtu         = (uint32_t) mtu;
-                        stats.ifa_metric      = (uint32_t) metric;
-                        stats.ifa_packets_in  = (uint32_t) packetsReceived;
-                        stats.ifa_packets_out = (uint32_t) packetsSent;
-                        stats.ifa_errors      = (uint32_t) badData;
-                        stats.ifa_overruns    = (uint32_t) overruns;
+        for (node = GetHead(netiflist); node != NULL; node = GetSucc(node)) {
+            struct sockaddr_in address, netmask, other;
+            struct sockaddr *address_p = NULL, *netmask_p = NULL, *other_p = NULL;
+            LONG mtu = 0, metric = 0, state = SM_Down, debug = FALSE;
+            ULONG packetsReceived = 0, packetsSent = 0, badData = 0, overruns = 0;
+            struct ifa_data stats;
+            unsigned int flags = 0;
 
-                        addrlen = sizeof(struct sockaddr);
-                        /* TODO - Move this to ioctl with SIOCGIFFLAGS request */
-                        if (state == SM_Online)
-                            flags |= IFF_UP;
-                        if (state == SM_Up)
-                            flags |= IFF_RUNNING;
-                        if (debug == TRUE)
-                            flags |= IFF_DEBUG;
+            if (node->ln_Name == NULL)
+                continue;
 
-                        if (ifaddrs_add(ifawrap, node->ln_Name, flags, &localAddress, (struct sockaddr*) &netmask, &broadcastAddress, &stats, addrlen) == -1) {
-                            if (ifawrap->ifaddrs != NULL) {
-                                freeifaddrs(ifawrap->ifaddrs);
-                                success = -1;
-                                break;
-                            }
-                        }
-                    } else {
-                        success = -1;
-                        break;
-                    }
+            memset(&address, 0, sizeof(address));
+            memset(&netmask, 0, sizeof(netmask));
+            memset(&other, 0, sizeof(other));
+
+            /* QueryInterfaceTags() returns 0 for success. Each value is asked
+             * for by itself: with a tag the TCP/IP stack does not know, the
+             * whole call fails, and the values after that tag are not filled
+             * in. A value that cannot be had is left out of the entry; the
+             * interface is listed in any case. */
+            if (QueryInterfaceTags(node->ln_Name, IFQ_Address, &address, TAG_DONE) == 0)
+                address_p = (struct sockaddr *) &address;
+
+            if (QueryInterfaceTags(node->ln_Name, IFQ_NetMask, &netmask, TAG_DONE) == 0)
+                netmask_p = (struct sockaddr *) &netmask;
+
+            /* The entry holds either the broadcast address or, for a
+             * point-to-point interface, the address of the other end. */
+            if (QueryInterfaceTags(node->ln_Name, IFQ_BroadcastAddress, &other, TAG_DONE) == 0 &&
+                other.sin_addr.s_addr != 0) {
+                other_p = (struct sockaddr *) &other;
+                flags |= IFF_BROADCAST;
+            } else {
+                memset(&other, 0, sizeof(other));
+
+                if (QueryInterfaceTags(node->ln_Name, IFQ_DestinationAddress, &other, TAG_DONE) == 0 &&
+                    other.sin_addr.s_addr != 0) {
+                    other_p = (struct sockaddr *) &other;
+                    flags |= IFF_POINTOPOINT;
                 }
-                node = GetSucc(node);
+            }
+
+            /* The state is SM_Up or SM_Down: ready to receive and transmit, or not. */
+            if (QueryInterfaceTags(node->ln_Name, IFQ_State, &state, TAG_DONE) == 0 && state == SM_Up)
+                flags |= IFF_UP | IFF_RUNNING;
+
+            if (QueryInterfaceTags(node->ln_Name, IFQ_GetDebugMode, &debug, TAG_DONE) == 0 && debug)
+                flags |= IFF_DEBUG;
+
+            if (address_p != NULL && (ntohl(address.sin_addr.s_addr) >> 24) == IN_LOOPBACKNET)
+                flags |= IFF_LOOPBACK;
+
+            /* The statistics stay 0 where the stack does not tell. */
+            (void) QueryInterfaceTags(node->ln_Name, IFQ_HardwareMTU, &mtu, TAG_DONE);
+            (void) QueryInterfaceTags(node->ln_Name, IFQ_Metric, &metric, TAG_DONE);
+            (void) QueryInterfaceTags(node->ln_Name, IFQ_PacketsReceived, &packetsReceived, TAG_DONE);
+            (void) QueryInterfaceTags(node->ln_Name, IFQ_PacketsSent, &packetsSent, TAG_DONE);
+            (void) QueryInterfaceTags(node->ln_Name, IFQ_BadData, &badData, TAG_DONE);
+            (void) QueryInterfaceTags(node->ln_Name, IFQ_Overruns, &overruns, TAG_DONE);
+
+            stats.ifa_mtu         = (uint32_t) mtu;
+            stats.ifa_metric      = (uint32_t) metric;
+            stats.ifa_packets_in  = (uint32_t) packetsReceived;
+            stats.ifa_packets_out = (uint32_t) packetsSent;
+            stats.ifa_errors      = (uint32_t) badData;
+            stats.ifa_overruns    = (uint32_t) overruns;
+
+            if (ifaddrs_add(ifawrap, node->ln_Name, flags, address_p, netmask_p, other_p, &stats,
+                            sizeof(struct sockaddr_in)) == -1) {
+                /* No memory: nothing of the list is handed out. */
+                freeifaddrs(ifawrap->ifaddrs);
+                ReleaseInterfaceList(netiflist);
+
+                __set_errno(ENOMEM);
+                goto out;
             }
         }
+
         ReleaseInterfaceList(netiflist);
     }
 
-    if (success == 0 && ifawrap->ifaddrs != NULL)
-        *ifap = ifawrap->ifaddrs;
+    /* The list, or NULL when there is no interface. */
+    *ifap = ifawrap->ifaddrs;
+
+    result = OK;
+
+out:
 
     __check_abort();
 
-    return success;
+    return result;
 }
