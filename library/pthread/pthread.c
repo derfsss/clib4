@@ -820,7 +820,7 @@ int __pthread_init_func(void) {
     /* The threads' CPU time counts for the program's (dos.h) */
     __CLIB4->__cpu_threads_hook = __pthread_cpu_ticks;
     /* The exit ends the threads when they all wait (dos.h) */
-    if (__pthread_library_is(WAIT_HOOK_VERSION, WAIT_HOOK_REVISION))
+    if (__pthread_library_has_threads())
         __CLIB4->__thread_wait_hook = __pthread_thread_wait;
 
     return TRUE;
@@ -1031,7 +1031,7 @@ void __pthread_exit_func(void) {
     }
 
     __pthread_exit_over();
-    if (__pthread_library_is(WAIT_HOOK_VERSION, WAIT_HOOK_REVISION)) {
+    if (__pthread_library_has_threads()) {
         __CLIB4->__thread_wait_hook = NULL;
     }
     __CLIB4->__thread_take_signals_hook = NULL;
