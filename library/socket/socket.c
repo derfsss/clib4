@@ -78,25 +78,37 @@ socket(int domain, int type, int protocol) {
         goto out;
     }
 
+    /* Apply the SOCK_NONBLOCK stripped above. This is done before the
+     * descriptor is set up: if it fails, the socket is closed again and no
+     * descriptor is left in use.
+     */
+    if (type_flags & SOCK_NONBLOCK) {
+        int on = 1;
+
+        if (__IoctlSocket(socket_fd, FIONBIO, &on) < 0) {
+            int error = __get_errno();
+
+            SHOWMSG("could not set non-blocking mode on new socket");
+
+            __CloseSocket(socket_fd);
+
+            __set_errno(error);
+            goto out;
+        }
+    }
+
     fd = __clib4->__fd[fd_slot_number];
 
     __initialize_fd(fd, __socket_hook_entry, (BPTR) socket_fd, FDF_IN_USE | FDF_IS_SOCKET | FDF_READ | FDF_WRITE, lock);
 
     lock = NULL;
 
-    /* Apply the SOCK_NONBLOCK stripped above, recording FDF_NON_BLOCKING so
-     * the flag and the socket's real state agree -- fcntl(F_SETFL) trusts that
-     * flag to decide whether a change is needed at all.
+    /* FDF_NON_BLOCKING is recorded so that the flag and the socket's real
+     * state agree -- fcntl(F_SETFL) trusts that flag to decide whether a
+     * change is needed at all.
      */
-    if (type_flags & SOCK_NONBLOCK) {
-        int on = 1;
-
-        if (__IoctlSocket(socket_fd, FIONBIO, &on) < 0) {
-            SHOWMSG("could not set non-blocking mode on new socket");
-            goto out;
-        }
+    if (type_flags & SOCK_NONBLOCK)
         SET_FLAG(fd->fd_Flags, FDF_NON_BLOCKING);
-    }
 
     if (type_flags & SOCK_CLOEXEC)
         SET_FLAG(fd->fd_Flags, FDF_CLOEXEC);
