@@ -110,7 +110,8 @@ InvertString(CONST_STRPTR str, CONST struct KeyMap *km) {
 
     do { /* have checked that str is not null    */
         /* allocate the next ie and link it in */
-        ie = calloc(1, sizeof(*ie));
+        /* FreeIEvents() releases each event with FreeVec(). */
+        ie = AllocVecTags(sizeof(*ie), AVT_ClearWithValue, 0, TAG_DONE);
         if (ie == NULL)
             goto out;
 
@@ -151,9 +152,9 @@ InvertString(CONST_STRPTR str, CONST struct KeyMap *km) {
     result = chain;
 
 out:
-    if (ie)
-        free(ie);
 
+    /* Every event made is in the chain: on success the chain is the result,
+       which the caller releases, and on failure all of it is released here. */
     if (result == NULL && chain != NULL)
         FreeIEvents(chain);
 
