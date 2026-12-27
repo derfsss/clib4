@@ -21,10 +21,10 @@ sendto(int sockfd, const void *buff, size_t len, int flags, const struct sockadd
     SHOWPOINTER(to);
     SHOWVALUE(tolen);
 
-    assert(buff != NULL && to != NULL);
+    assert(buff != NULL);
     DECLARE_SOCKETBASE_NOLAZY_R(__clib4);
 
-    if (buff == NULL || to == NULL) {
+    if (buff == NULL) {
         SHOWMSG("invalid parameters");
 
         __set_errno(EFAULT);
@@ -45,7 +45,11 @@ sendto(int sockfd, const void *buff, size_t len, int flags, const struct sockadd
     do {
         __clear_signal_wake_f(__clib4);
         __thread_wait_f(__clib4, THREAD_WAITS);
-        result = __sendto(fd->fd_Socket, (void *) buff, len, flags, (struct sockaddr *) to, tolen);
+        /* No destination: the data goes to the peer the socket is connected to, as with send(). */
+        if (to != NULL)
+            result = __sendto(fd->fd_Socket, (void *) buff, len, flags, (struct sockaddr *) to, tolen);
+        else
+            result = __send(fd->fd_Socket, (void *) buff, (LONG) len, flags);
     } while (__restart_after_thread_signals(__clib4, result));
 
 out:
