@@ -25,7 +25,9 @@ if_indextoname(unsigned int ifindex, char *ifname) {
 
     CHECK_SOCKET_LIBRARY_R(__socket_clib4, NULL);
 
-    if (ifname == NULL || strlen(ifname) > IF_NAMESIZE) {
+    /* ifname is where the name goes, IF_NAMESIZE bytes: what it holds now
+     * is not looked at. */
+    if (ifname == NULL) {
         __set_errno(ENXIO);
         goto out;
     }
@@ -40,8 +42,11 @@ if_indextoname(unsigned int ifindex, char *ifname) {
             if (node->ln_Name != NULL) {
                 if (index == ifindex) {
                     // Found our interface
-                    strncpy(ifname, node->ln_Name, IF_NAMESIZE);
+                    strlcpy(ifname, node->ln_Name, IF_NAMESIZE);
                     result = ifname;
+
+                    /* The list is a copy made for this call. */
+                    ReleaseInterfaceList(netiflist);
                     goto out;
                 }
             }

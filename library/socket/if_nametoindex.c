@@ -32,7 +32,8 @@ if_nametoindex(const char *ifname) {
         while (node != NULL) {
             if (node->ln_Name != NULL) {
                 if (strcasecmp(node->ln_Name, ifname) == SAME) {
-                    // Found our interface
+                    // Found our interface. The list is a copy made for this call.
+                    ReleaseInterfaceList(netiflist);
                     goto out;
                 }
             }
