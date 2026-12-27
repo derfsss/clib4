@@ -46,6 +46,15 @@ cfsetospeed(struct termios *tios, speed_t ospeed) {
         case B460800:
         case B576000:
         case B1152000:
+        case B500000:
+        case B921600:
+        case B1000000:
+        case B1500000:
+        case B2000000:
+        case B2500000:
+        case B3000000:
+        case B3500000:
+        case B4000000:
 
             tios->c_ospeed = ospeed;
             break;
