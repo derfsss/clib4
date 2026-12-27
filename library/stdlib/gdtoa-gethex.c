@@ -222,6 +222,8 @@ gethex(const char **sp, const FPI *fpi, int32_t *exp, _Bigint **bp, int sign, lo
         ovfl:
         Bfree(b);
         *bp = 0;
+        /* The value is too large for the type. */
+        __set_errno(ERANGE);
         return STRTOG_Infinite | STRTOG_Overflow | STRTOG_Inexhi;
     }
     irv = STRTOG_Normal;
