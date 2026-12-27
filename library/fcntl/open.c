@@ -457,6 +457,16 @@ directory:
 
             ChangeFilePosition(handle, 0, OFFSET_END);
 
+            /* The position that is remembered for the file has to follow
+               the handle, or a later seek to it is taken for no move and
+               the position reported is that of an empty file. */
+            if (FLAG_IS_SET(fd->fd_Flags, FDF_CACHE_POSITION)) {
+                int64_t position = GetFilePosition(handle);
+
+                if (position != GETPOSITION_ERROR)
+                    fd->fd_Position = position;
+            }
+
             SET_FLAG(fd->fd_Flags, FDF_APPEND);
         }
 
