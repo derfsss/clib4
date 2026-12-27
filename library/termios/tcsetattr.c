@@ -105,8 +105,12 @@ tcsetattr(int file_descriptor, int how, struct termios *tios) {
         goto out;
     } else if (tios->type == TIOST_CONSOLE) {
         if (how == TCSADRAIN || how == TCSAFLUSH) {
-            __stdio_unlock(__clib4);
-            isStdioLocked = FALSE;
+            /* A termios made by hand has given the lock up already. */
+            if (isStdioLocked) {
+                __stdio_unlock(__clib4);
+                isStdioLocked = FALSE;
+            }
+
             __fd_unlock(fd);
             isFdLocked = FALSE;
             switch (how) {
