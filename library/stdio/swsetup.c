@@ -137,11 +137,20 @@ __swsetup(struct _clib4 *__clib4, struct iob *fp) {
         return EOF;
     }
 
-    /* Read data still buffered: the write goes where the reading got to */
-    if (fp->iob_BufferReadBytes > 0 || HASUB(fp))
-        swsetup_seek_back(__clib4, fp);
+    /*
+     * If there's read data in the buffer, discard it. The file is already
+     * past what was not read yet, and past what ungetc() put back: take it
+     * back there, or the write would land further on. fseek() within the
+     * buffer does not move the file either. What cannot seek (a console, a
+     * pipe) has no place to go back to.
+     */
+    if (fp->iob_BufferReadBytes > 0 || HASUB(fp)) {
+        int saved_errno = *__errno_r(__clib4);
 
-    /* If there's pending read data, discard/flush it */
+        swsetup_seek_back(__clib4, fp);
+        __set_errno_r(__clib4, saved_errno);
+    }
+
     if (fp->iob_BufferReadBytes > 0) {
         fp->iob_BufferReadBytes = 0;
         fp->iob_BufferPosition = 0;
