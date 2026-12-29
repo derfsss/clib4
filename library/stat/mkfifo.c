@@ -74,7 +74,7 @@ mkfifo(const char *path_name, mode_t mode) {
 
     ObtainSemaphore(__clib4->__pipe_semaphore);
     snprintf(channel, sizeof(channel), "PIPE:fifo.%o.%x.%lx.%lx",
-             (unsigned) (mode & ~__clib4->__file_mode_mask & (S_IRWXU | S_IRWXG | S_IRWXO)), __clib4->__pipenum++,
+             (unsigned) (mode & ~__clib4->__umask_value & (S_IRWXU | S_IRWXG | S_IRWXO)), __clib4->__pipenum++,
              (unsigned long) getpid(),
              (unsigned long) time(NULL));
     ReleaseSemaphore(__clib4->__pipe_semaphore);

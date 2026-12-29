@@ -170,7 +170,7 @@ int mkdir(const char *path_name, mode_t mode) {
     UnLock(dir_lock);
 
     /* The mode, less this process' file mode creation mask (POSIX). */
-    protection = __convert_mode_to_protection(mode & ~__clib4->__file_mode_mask);
+    protection = __convert_mode_to_protection(mode & ~__clib4->__umask_value);
 
     SHOWVALUE(protection);
 

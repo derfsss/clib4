@@ -67,7 +67,7 @@ __open_r(struct _clib4 *__clib4, const char *path_name, int open_flag, ... /* mo
         va_list ap;
 
         va_start(ap, open_flag);
-        create_mode = (mode_t) va_arg(ap, int) & ~__clib4->__file_mode_mask & (S_IRWXU | S_IRWXG | S_IRWXO);
+        create_mode = (mode_t) va_arg(ap, int) & ~__clib4->__umask_value & (S_IRWXU | S_IRWXG | S_IRWXO);
         va_end(ap);
     }
 

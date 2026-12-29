@@ -117,6 +117,7 @@ setenv(const char *original_name, const char *original_value, int overwrite) {
 			/* libClose() frees the table from now on */
 			__clib4->__environment_allocated = TRUE;
 		}
+		__clib4->__setenv_table = *p_environ;
 		(*p_environ)[cnt + 1] = NULL;
 		offset = cnt;
 	}

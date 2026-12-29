@@ -18,11 +18,12 @@ void
 __print_termination_message(const char *termination_message) {
     struct _clib4 *__clib4 = __CLIB4;
 
-    /* No "printed already" flag here: a static one belongs to the library,
-       so only the first program after the library was loaded had its
-       message. Each caller prints once on its way to _exit(). */
-    if (NOT __clib4->__no_standard_io && __clib4->__stdio_initialized) {
-        fputs((termination_message != NULL) ? termination_message : "Abnormal program termination", stderr);
-        fputc('\n', stderr);
+    if (NOT __clib4->__termination_message_printed) {
+        __clib4->__termination_message_printed = TRUE;
+
+        if (NOT __clib4->__no_standard_io && __clib4->__stdio_initialized) {
+            fputs((termination_message != NULL) ? termination_message : "Abnormal program termination", stderr);
+            fputc('\n', stderr);
+        }
     }
 }

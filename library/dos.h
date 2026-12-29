@@ -16,6 +16,7 @@
 #include "include/setjmp.h"
 #include "include/time.h"
 #include "include/resolv.h"
+#include "include/locale.h"
 
 #include "wmem_allocator.h"
 
@@ -802,6 +803,12 @@ struct _clib4 {
     volatile uint32 __reap_tracked;
     /* The task priority at this program's start, put back when it ends. */
     int32 __old_priority;
+    /* Where usergroup.library writes its errno (UGT_ERRNOLPTR). The library
+     * keeps one address for every task of the program, so it must not be
+     * any task's errno: each call clears and reads it under usergroup_lock
+     * and passes an error on to the calling task's errno
+     * (usergroup/usergroup_headers.h). */
+    LONG __usergroup_errno;
 
     /* Count the signals delivered to a handler of this program: all of
      * them (select() and poll() fail with EINTR after any), and those whose
@@ -809,11 +816,72 @@ struct _clib4 {
      * write fails with EINTR only after one of those, and starts again
      * after the others). A call that waits notes them before it waits. */
     volatile uint32_t __signals_caught;
+    volatile uint32_t __signals_interrupting;
+
+    /* The calls into the library in which a thread can wait for long tell
+     * libpthread, which sets this at its start, when such a wait begins and
+     * when it is over (THREAD_*, stdlib_protos.h). That way the exit knows when
+     * all the threads that are left wait, and can end them there. Without
+     * libpthread it stays NULL. */
+    int (*__thread_wait_hook)(int op);
+    /* Not 0 while this program reports a failed assert(): one that fails in
+     * the meantime (in a SIGABRT handler, or while the message is printed)
+     * is not reported again. The report ends the program and leaves this
+     * set, so it belongs to the program and not to the library. */
+    int __assertion_active;
+    /* The message that abort() and an unhandled SIGINT, SIGTERM or SIGKILL
+     * print is out: once for each program. */
+    BOOL __termination_message_printed;
+    /* What functions keep from one call to the next, or return a pointer to.
+     * The library has one copy of its static data for all the programs that
+     * run, so none of this may be static: two programs would overwrite each
+     * other's results, and a new one would find what the last one left.
+     * The threads of a program share it, as POSIX allows for these. */
+    mode_t __umask_value;                  /* umask() */
+    char *__strtok_last;                   /* strtok() */
+    void *__hsearch_table[2];              /* hcreate(), hsearch(), hdestroy(): struct hsearch_data */
+    unsigned short __rand48_state[7];      /* drand48() and its family */
+    unsigned short __rand48_old[3];        /* seed48() */
+    unsigned int __c16rtomb_state;
+    mbstate_t __mbrtoc16_state;
+    mbstate_t __mbrtoc32_state;
+    int __flush_mode;                      /* __flush_all_files(), under stdio_lock */
+    char **__setenv_table;                 /* The table setenv() allocated last */
+    unsigned char *__quote_vector;         /* The quoted words of the command line */
+    size_t __quote_vector_size;
+    uint32_t __encrypt_key[2][16];         /* setkey(), encrypt(): struct expanded_key */
+    char *__langinfo_codeset;              /* nl_langinfo() */
+    char __langinfo_yesexpr[8];
+    char __langinfo_noexpr[8];
+    char __langinfo_crncystr[16];
+    struct lconv __lconv;                  /* localeconv() */
+    void *__servbyname[4];                 /* struct servent and its aliases */
+    char *__servbyname_aliases[2];
+    void *__servbyport[4];
+    long __servbyport_aliases[32 / sizeof(long)];
+    char __inet_ntoa_buf[16];
+    char __ether_ntoa_buf[18];
+    unsigned char __ether_aton_buf[6];
+    char __hstrerror_buf[80];
+    char __strerror_buf[80];
+    char __asctime_buf[40];
+    char __l64a_buf[7];
+    char __ecvt_buf[16];
+    char __crypt_buf[128];
+    char __tmpnam_buf[L_tmpnam];
+    char __getlogin_buf[LOGIN_NAME_MAX];
+    char __basename_buf[PATH_MAX];
+    char __dirname_buf[PATH_MAX];
+    char __execfullname_buf[PATH_MAX];
+
+    /* The fields from here on are not in the library that AmigaLabs
+     * publishes. They stay behind every field of that library, so that
+     * what a program or libpthread.a built against either set of headers
+     * reads and writes above this point is at the same offset in both. */
 
     /* Set by raise() when it has sent the main task __SIGNAL_WAKE after
      * running a signal handler on another task; cleared at the start of the
-     * next blocking socket call of the main task. Kept last so that no
-     * existing field changes offset. */
+     * next blocking socket call of the main task. */
     volatile uint32_t __signal_wake_pending;
 
     /* Signals sent to one thread with pthread_kill(). libpthread keeps a set
@@ -824,7 +892,7 @@ struct _clib4 {
      * waits (sleep(), nanosleep(), pause()) through
      * __deliver_thread_signals(). __thread_signals_sent becomes non-zero at
      * the first such signal, so that programs which never send one pay
-     * nothing. Kept last so that no existing field changes offset. */
+     * nothing. */
     uint32_t (*__thread_take_signals_hook)(void);
     volatile uint32_t __thread_signals_sent;
 
@@ -832,37 +900,12 @@ struct _clib4 {
      * this to a function that gives the calling thread's own mask, or NULL
      * for the main thread and any task that is no pthread; those use
      * __signals_blocked, the mask that signals sent to the process (alarm(),
-     * kill(), ^C) are checked against. See __current_sigmask_f(). Kept last
-     * so that no existing field changes offset. */
+     * kill(), ^C) are checked against. See __current_sigmask_f(). */
     int *(*__thread_sigmask_hook)(void);
-
-    /* This process' file mode creation mask (umask()), applied by open()
-     * and mkdir(). One per process: it used to be a library global, so one
-     * program's umask() changed every other program's. Kept last so that
-     * no existing field changes offset. */
-    mode_t __file_mode_mask;
 
     /* The default random() state table, one per program. x points into it
      * until initstate() or setstate() selects a table of the caller's. */
     uint32_t __random_state[32];
-
-
-    /* The calls into the library in which a thread can wait for long tell
-     * libpthread, which sets this at its start, when such a wait begins and
-     * when it is over (THREAD_*, stdlib_protos.h). That way the exit knows when
-     * all the threads that are left wait, and can end them there. Without
-     * libpthread it stays NULL. Kept last so that no existing field changes
-     * offset. */
-    int (*__thread_wait_hook)(int op);
-    volatile uint32_t __signals_interrupting;
-
-    /* Where usergroup.library writes its errno (UGT_ERRNOLPTR). The library
-     * keeps one address for every task of the program, so it must not be
-     * any task's errno: each call clears and reads it under usergroup_lock
-     * and passes an error on to the calling task's errno
-     * (usergroup/usergroup_headers.h). Kept last so that no existing field
-     * changes offset. */
-    LONG __usergroup_errno;
 };
 
 /* The ticks in CC, the record of a task that is not running now: read again
