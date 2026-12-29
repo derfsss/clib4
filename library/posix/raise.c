@@ -125,10 +125,9 @@ __raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled) {
                        abort() already ran it. */
                     __exit_trap_trigger();
 
-                    /* Drop straight into abort(), which might call signal()
-                       again but is otherwise guaranteed to eventually
-                       land us in _exit(). */
-                    __abort();
+                    /* The message is out: end as __abort() does, without
+                       its message. */
+                    _exit(EXIT_FAILURE);
                 }
                 /* If we have a SIGALRM without associated handler send the _interrupting_alarm_signal */
                 else if (sig == SIGALRM) {
