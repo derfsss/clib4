@@ -7,7 +7,7 @@
 #endif /* _STDIO_HEADERS_H */
 
 int
-fsetpos(FILE *stream, fpos_t *pos) {
+fsetpos(FILE *stream, const fpos_t *pos) {
     int result = EOF;
     struct _clib4 *__clib4 = __CLIB4;
 
@@ -26,10 +26,8 @@ fsetpos(FILE *stream, fpos_t *pos) {
         return result;
     }
 
-    /* fseeko64() returns 0 when it succeeds. Its result decides, not errno,
-       which may hold the error of an earlier call. */
-    if (fseeko64(stream, (*pos), SEEK_SET) != OK) {
-        SHOWMSG("fseek failed");
+    if (fseeko64(stream, *pos, SEEK_SET) == SEEK_ERROR) {
+        SHOWMSG("fseeko64 failed");
         goto out;
     }
 

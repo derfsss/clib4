@@ -94,20 +94,21 @@ FUNCTION:
 	 */
         evmergelo r10,r3,r3
 
-        /* Put the address of the constants in
-	 * r11 (we'll overwrite it when we load 0x8080...)
+        /* Build the 0x01010101 constant in both halves of r12.  It is
+	 * not loaded from memory: evldd needs an address that is a
+	 * multiple of 8, and data is not sure to be loaded at one
 	 */
-        lis r11,fun_constants@ha
-        addi r11,r11, fun_constants@l
-
-        /* Load the 0x01010101 constant */
-        evldd r12,0(r11)
+        lis r12,0x0101
+        ori r12,r12,0x0101
+        evmergelo r12,r12,r12
 
         /* Determine whether r4 and r10 are doubleword-aligned */
         or r0,r10,r4
 
-        /* Load the 0x80808080 constant */
-        evldd r11,8(r11)
+        /* Build the 0x80808080 constant in both halves of r11 */
+        lis r11,0x8080
+        ori r11,r11,0x8080
+        evmergelo r11,r11,r11
 
         /* Save the stack, cuz we need to save a reg */
         stwu r1, -16(r1)
@@ -644,30 +645,32 @@ unaligned_find_next_page:
         b unaligned_find_next_page
 
 unaligned_first_was_last:
+        /* unaligned_find_next_page expects the word to store in r5 (the
+	 * good half of the first doubleword, already in r6), and r4 on
+	 * the word after it
+	 */
+        mr r5,r6
+        addi r4,r4,8
         addi r10,r10,16
         b unaligned_find_next_page
 
+/* The null byte is the last one stored, and the last one loaded: what
+ * follows it belongs to somebody else, and may be on a page that does not
+ * exist
+ */
 unaligned_copy:
         lbz r5, 0(r4)
         addi r10, r10, -1
-        cmpwi cr1, r5,0
-        beq cr1, Null_Byte1
 unaligned_byte_loop:
-        lbzu r6,1(r4)
-        stbu r5,1(r10)
         cmpwi cr1, r5,0
-        beq cr1,Null_Byte2
-        lbzu r5,1(r4)
-        stbu r6,1(r10)
+        stbu r5,1(r10)
+        beq cr1,Byte_End
+        lbzu r6,1(r4)
         cmpwi cr1, r6,0
-        bne cr1, unaligned_byte_loop
-
-Null_Byte1:
-        stb r5,1(r10)
-        b Byte_End
-
-Null_Byte2:
-        stb r6,1(r10)
+        stbu r6,1(r10)
+        beq cr1,Byte_End
+        lbzu r5,1(r4)
+        b unaligned_byte_loop
 
 Byte_End:
         /* r3 still has original r10 value */
@@ -676,14 +679,3 @@ Byte_End:
         blr
 
         .size FUNCTION, .-FUNCTION
-
-/* Data section */
-        .sect ".data", "aw"
-        .align 4
-        .type fun_constants, @object
-        .size fun_constants, 16
-fun_constants:
-        .long 0x01010101
-        .long 0x01010101
-        .long 0x80808080
-        .long 0x80808080

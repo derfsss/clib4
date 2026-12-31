@@ -6,17 +6,18 @@
 #include "stdio_headers.h"
 #endif /* _STDIO_HEADERS_H */
 
-/* ftello() is ftell() with a result of the type "off_t", which has 64
-   bits here while "long int" has 32. */
 off_t
 ftello(FILE *stream) {
-	off_t result;
+    off_t result;
 
     ENTER();
+
+    if (stream != NULL)
+        __check_abort_f(__CLIB4);
 
     result = ftello64(stream);
 
     LEAVE();
 
-	return(result);
+    return result;
 }

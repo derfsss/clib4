@@ -27,10 +27,8 @@ fgetpos64(FILE *stream, _fpos64_t *pos) {
         return result;
     }
 
-    /* ftello64() returns -1 when it fails. Its result decides, not errno,
-       which may hold the error of an earlier call. */
     position = ftello64(stream);
-    if (position < 0) {
+    if (position == GETPOSITION_ERROR) {
         SHOWMSG("ftello64() didn't work.");
 
         goto out;

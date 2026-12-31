@@ -6,16 +6,14 @@
 #include "stdio_headers.h"
 #endif /* _STDIO_HEADERS_H */
 
-/* fseeko() is fseek() with an offset of the type "off_t", which has 64
-   bits here while "long int" has 32. */
 int
 fseeko(FILE *stream, off_t offset, int wherefrom) {
-	int result;
+    int result;
 
     ENTER();
 
-    result = (fseeko64(stream, offset, wherefrom) == 0) ? 0 : -1;
+    result = fseeko64(stream, offset, wherefrom);
 
     RETURN(result);
-	return(result);
+    return result;
 }
