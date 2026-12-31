@@ -10,6 +10,22 @@
 #include "fcntl_headers.h"
 #endif /* _FCNTL_HEADERS_H */
 
+/* C11: with an 'x' after the 'w' ("wx", "wbx", "w+x", "w+bx", "wb+x") the file
+   must not exist yet. As other systems do, it is taken anywhere after the
+   first letter, and with 'a' too. A ',' starts something else (",ccs="). */
+BOOL
+__mode_is_exclusive(const char *mode) {
+    if (mode[0] != 'w' && mode[0] != 'a')
+        return FALSE;
+
+    for (mode++; *mode != '\0' && *mode != ','; mode++) {
+        if (*mode == 'x')
+            return TRUE;
+    }
+
+    return FALSE;
+}
+
 FILE *
 fopen(const char *filename, const char *mode) {
     struct _clib4 *__clib4 = __CLIB4;
@@ -62,9 +78,7 @@ fopen(const char *filename, const char *mode) {
         SET_FLAG(file_flags, IOBF_LITTLE_ENDIAN);
     }
 
-    /* An 'x' in a mode that creates the file ("wx", "w+x", "wbx"): the file
-       must not be there yet (C11 7.21.5.3). */
-    if (FLAG_IS_SET(open_mode, O_CREAT) && strchr(mode + 1, 'x') != NULL)
+    if (__mode_is_exclusive(mode))
         SET_FLAG(open_mode, O_EXCL);
 
     /* Get a free FILE slot from the glue list */

@@ -29,6 +29,7 @@ extern ino_t __soft_link_ino(const char *name);
 extern BOOL __examine_device_name(const char *name, LONG lock_error, struct ExamineData *exd);
 extern BPTR __lock(const char *name, const int mode, int *link_length, char *real_name, size_t real_name_size);
 extern BOOL __is_soft_link(const char *name);
+extern BOOL __names_soft_link(const char *name);
 
 /* unistd/readlink.c: the text stored in a soft link, as symlink() gave it.
    __read_stored_link() needs __dos_reports_soft_links(). */

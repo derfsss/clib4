@@ -86,9 +86,7 @@ freopen(const char *filename, const char *mode, FILE *stream) {
         SET_FLAG(file_flags, IOBF_LITTLE_ENDIAN);
     }
 
-    /* An 'x' in a mode that creates the file ("wx", "w+x", "wbx"): the file
-       must not be there yet (C11 7.21.5.3). */
-    if (FLAG_IS_SET(open_mode, O_CREAT) && strchr(mode + 1, 'x') != NULL)
+    if (__mode_is_exclusive(mode))
         SET_FLAG(open_mode, O_EXCL);
 
     /* If filename is NULL, try to change mode of existing fd (C11 7.21.5.4).

@@ -190,7 +190,7 @@ build_fd_inherit_spec(struct _clib4 *__clib4, int fhin, int fhout, int fherr)
             continue;
         if (FLAG_IS_SET(fd->fd_Flags, FDF_IS_SOCKET))
             continue;
-        if (FLAG_IS_SET(fd->fd_Flags, FDF_IS_DIRECTORY | FDF_PATH_ONLY))
+        if (FLAG_IS_SET(fd->fd_Flags, FDF_IS_DIRECTORY) || FLAG_IS_SET(fd->fd_Flags, FDF_PATH_ONLY))
             continue;
         if (fd->fd_Action != __fd_hook_entry)
             continue;
@@ -233,7 +233,7 @@ build_fd_inherit_spec(struct _clib4 *__clib4, int fhin, int fhout, int fherr)
             continue;
         if (FLAG_IS_SET(fd->fd_Flags, FDF_IS_SOCKET))
             continue;
-        if (FLAG_IS_SET(fd->fd_Flags, FDF_IS_DIRECTORY | FDF_PATH_ONLY))
+        if (FLAG_IS_SET(fd->fd_Flags, FDF_IS_DIRECTORY) || FLAG_IS_SET(fd->fd_Flags, FDF_PATH_ONLY))
             continue;
         if (fd->fd_Action != __fd_hook_entry)
             continue;

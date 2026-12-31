@@ -177,6 +177,18 @@ __open_r(struct _clib4 *__clib4, const char *path_name, int open_flag, ... /* mo
         }
     }
 
+    /* POSIX: O_CREAT with O_EXCL fails for a soft link, whatever it points to,
+       and O_NOFOLLOW never opens one. Open() would follow it. A FIFO is a
+       soft link only in how mkfifo() makes it: it was dealt with above. */
+    if (!is_fifo &&
+        (FLAG_IS_SET(open_flag, O_CREAT | O_EXCL) || FLAG_IS_SET(open_flag, O_NOFOLLOW)) &&
+        __names_soft_link(path_name)) {
+        SHOWMSG("the name is a soft link");
+
+        __set_errno(FLAG_IS_SET(open_flag, O_CREAT | O_EXCL) ? EEXIST : ELOOP);
+        goto out;
+    }
+
     if (is_fifo) {
         /* Writers join the channel with MODE_NEWFILE, as pipe() opens them. */
         open_mode = (access_mode == O_RDONLY) ? MODE_OLDFILE : MODE_NEWFILE;
