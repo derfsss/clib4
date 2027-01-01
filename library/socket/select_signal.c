@@ -1305,6 +1305,12 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
 
                 /* Check for socket input. */
                 result = __WaitSelect(total_socket_fd, socket_read_fds, socket_write_fds, socket_except_fds, (struct timeval *) &zero, &break_mask);
+                /* WaitSelect() fills in the signals it stopped for only when it
+                   does not fail. On an error such as EBADF (another thread closed
+                   a socket the call waits on) the mask still holds the signals
+                   asked for, which is no break. */
+                if (result < 0 && __get_errno() != EINTR)
+                    break_mask = 0;
 
                 /* Stop if a break signal arrives. A caught signal's wake
                    (__SIGNAL_WAKE) ends the call with EINTR, not as ^C. */
@@ -1531,6 +1537,9 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
             } else {
                 __thread_wait_f(__clib4, THREAD_WAITS);
                 result = __WaitSelect(total_socket_fd, socket_read_fds, socket_write_fds, socket_except_fds, (struct timeval *) timeout, &break_mask);
+                /* As above: after an error the mask is not an answer. */
+                if (result < 0 && __get_errno() != EINTR)
+                    break_mask = 0;
                 ends = (BOOL) __thread_wait_f(__clib4, THREAD_WAITED);
                 if (ends) {
                     result = -1;
