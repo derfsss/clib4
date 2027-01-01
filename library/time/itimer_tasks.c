@@ -93,7 +93,7 @@ __itimer_exit_from_handler(struct _clib4 *__clib4, int return_code) {
 
     /* raise() blocked SIGALRM while the handler runs, and does not get to
        unblock it */
-    __atomic_fetch_and(&__clib4->local_signals_blocked, ~sigmask(SIGALRM), __ATOMIC_SEQ_CST);
+    __atomic_fetch_and(&__clib4->local_signals_blocked, ~(sigmask(SIGALRM) | __SIGNAL_HANDLER_RUNS), __ATOMIC_SEQ_CST);
     longjmp(*(jmp_buf *) jmp, 1);
 }
 

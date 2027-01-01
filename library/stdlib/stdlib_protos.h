@@ -216,6 +216,15 @@ __thread_waited_f(struct _clib4 *__clib4) {
  * then fails with EINTR, as POSIX requires for a caught signal. */
 #define __SIGNAL_WAKE SIGBREAKF_CTRL_E
 
+/* Set in local_signals_blocked while a handler runs on a task that is not the
+ * main task. No signal has the number 0, so its bit is free there. A handler
+ * may save errno on entry and put it back on return, as POSIX advises: a call
+ * of the main task that is about to fail with EINTR because of that signal
+ * waits for the bit to clear first, so that the handler does not put the old
+ * errno over EINTR. Two such handlers at the same moment on two tasks share
+ * the bit. */
+#define __SIGNAL_HANDLER_RUNS 1
+
 /* Called by the main task's blocking socket calls before they wait: a wake
  * left over from a signal whose handler ran while no such call was waiting
  * is dropped, so it does not interrupt a later call. */

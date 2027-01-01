@@ -324,7 +324,7 @@ outer_program_save(struct _clib4 *__clib4) {
     }
     memset(__clib4->action_array, 0, sizeof(__clib4->action_array));
     op->signals_blocked = __clib4->__signals_blocked;
-    op->local_signals_blocked = __clib4->local_signals_blocked;
+    op->local_signals_blocked = __clib4->local_signals_blocked & ~__SIGNAL_HANDLER_RUNS;
 
     /* The outer program's threads go on, so these stay until the new one sets its own. */
     op->thread_exit_hook = __clib4->__thread_exit_hook;

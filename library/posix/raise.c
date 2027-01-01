@@ -161,8 +161,18 @@ __raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled) {
                        to a pipe that select() watches) also sees that a
                        signal was caught, and ends with EINTR. */
                     __atomic_fetch_add(&__clib4->__signals_caught, 1, __ATOMIC_SEQ_CST);
+
+                    /* On another task than the main one: see __SIGNAL_HANDLER_RUNS.
+                       A handler that interrupts such a handler leaves the mark
+                       to the outer one. */
+                    BOOL marks = __clib4->self != NULL && (struct Task *) __clib4->self != FindTask(NULL) &&
+                                 (__atomic_fetch_or(&__clib4->local_signals_blocked, __SIGNAL_HANDLER_RUNS, __ATOMIC_SEQ_CST) &
+                                  __SIGNAL_HANDLER_RUNS) == 0;
+
                     SHOWMSG("Calling the handler");
                     (*handler)(sig);
+                    if (marks)
+                        __atomic_fetch_and(&__clib4->local_signals_blocked, ~__SIGNAL_HANDLER_RUNS, __ATOMIC_SEQ_CST);
                     if (!restart)
                         __clib4->__signals_interrupting++;
 

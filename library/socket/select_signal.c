@@ -1003,6 +1003,22 @@ select_check_abort(struct _clib4 *__clib4, struct select_waiter *sw, fd_set *fil
     return handled;
 }
 
+/* The call fails with EINTR. The handler of the signal that ends it may still
+ * run, on the interval timer's task: the byte it wrote to a watched pipe can
+ * be seen before it returns. A handler that puts back the errno it saved on
+ * entry must do that before EINTR is set, not after. One that never returns
+ * holds the call for a second at most. */
+static void
+select_interrupted(struct _clib4 *__clib4) {
+    if ((struct Task *) __clib4->self == FindTask(NULL)) {
+        int ticks;
+
+        for (ticks = 0; ticks < TICKS_PER_SECOND && (__clib4->local_signals_blocked & __SIGNAL_HANDLER_RUNS) != 0; ticks++)
+            Delay(1);
+    }
+    __set_errno_r(__clib4, EINTR);
+}
+
 int
 __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, struct timeval *timeout, ULONG *signal_mask_ptr) {
     BOOL cancel_pending = FALSE;
@@ -1255,7 +1271,7 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
             while (TRUE) {
                 /* Check for break signal. */
                 if (select_check_abort(__clib4, &sw, backup_file_read_fds, total_file_fd)) {
-                    __set_errno_r(__clib4, EINTR);
+                    select_interrupted(__clib4);
                     result = -1;
                     break;
                 }
@@ -1263,7 +1279,7 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                 /* A cancellation point: leave, free the sets, then act on it. */
                 if (__clib4->__thread_cancel_pending_hook != NULL && __clib4->__thread_cancel_pending_hook()) {
                     cancel_pending = TRUE;
-                    __set_errno_r(__clib4, EINTR);
+                    select_interrupted(__clib4);
                     result = -1;
                     break;
                 }
@@ -1272,7 +1288,7 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                    caught since the call began (its handler ran) ends the wait. */
                 __run_thread_signals(__clib4);
                 if (__clib4->__signals_caught != signals_caught) {
-                    __set_errno_r(__clib4, EINTR);
+                    select_interrupted(__clib4);
                     result = -1;
                     break;
                 }
@@ -1297,7 +1313,7 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                 } else if ((result < 0 && __get_errno() == EINTR) || FLAG_IS_SET(break_mask, __clib4->__break_signal_mask)) {
                     SetSignal(__clib4->__break_signal_mask, __clib4->__break_signal_mask);
                     if (select_check_abort(__clib4, &sw, backup_file_read_fds, total_file_fd)) {
-                        __set_errno_r(__clib4, EINTR);
+                        select_interrupted(__clib4);
                         result = -1;
                         break;
                     }
@@ -1509,7 +1525,7 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
             }
 
             if (handled) {
-                __set_errno_r(__clib4, EINTR);
+                select_interrupted(__clib4);
                 result = -1;
                 break_mask = 0;
             } else {
@@ -1535,7 +1551,7 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                    kept for a second wait) */
                 if (result == 0 && (handled || (kill_wake != 0 && (break_mask & kill_wake) != 0 &&
                                                 (break_mask & signal_mask) == 0))) {
-                    __set_errno_r(__clib4, EINTR);
+                    select_interrupted(__clib4);
                     result = -1;
                 }
             }
@@ -1578,7 +1594,7 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
 
         while (TRUE) {
             if (select_check_abort(__clib4, &sw, backup_file_read_fds, total_file_fd)) {
-                __set_errno_r(__clib4, EINTR);
+                select_interrupted(__clib4);
                 result = -1;
                 break;
             }
@@ -1586,7 +1602,7 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
             /* A cancellation point: leave, free the sets, then act on it. */
             if (__clib4->__thread_cancel_pending_hook != NULL && __clib4->__thread_cancel_pending_hook()) {
                 cancel_pending = TRUE;
-                __set_errno_r(__clib4, EINTR);
+                select_interrupted(__clib4);
                 result = -1;
                 break;
             }
@@ -1595,7 +1611,7 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
                caught since the call began (its handler ran) ends the wait. */
             __run_thread_signals(__clib4);
             if (__clib4->__signals_caught != signals_caught) {
-                __set_errno_r(__clib4, EINTR);
+                select_interrupted(__clib4);
                 result = -1;
                 break;
             }
@@ -1740,7 +1756,7 @@ __select(int num_fds, fd_set *read_fds, fd_set *write_fds, fd_set *except_fds, s
        watches does (CPython's signal.set_wakeup_fd()). The handler runs on
        another task here, and the call could otherwise see the byte first. */
     if (result > 0 && __clib4->__signals_caught != signals_caught) {
-        __set_errno_r(__clib4, EINTR);
+        select_interrupted(__clib4);
         result = -1;
     }
 
