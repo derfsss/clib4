@@ -1495,7 +1495,7 @@ wmem_block_info(void *private_data, struct mallinfo2 *info) {
 
         if (chunk->jumbo) {
             info->hblks++;
-            info->hblkhd += WMEM_BLOCK_HEADER_SIZE + chunk->len;
+            info->hblkhd += WMEM_BLOCK_HEADER_SIZE + WMEM_JUMBO_LEN(chunk);
             continue;
         }
         info->arena += WMEM_BLOCK_SIZE;
