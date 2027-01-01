@@ -42,6 +42,8 @@ pthread_mutex_destroy(pthread_mutex_t *mutex) {
     if (mutex == NULL)
         return EINVAL;
 
+    LOCK_CHECK(__lock_check_destroy(mutex, __builtin_return_address(0)));
+
     /* A statically initialised mutex that was never used has no exec mutex yet */
     if (mutex->mutex == NULL)
         return 0;
@@ -54,6 +56,7 @@ pthread_mutex_destroy(pthread_mutex_t *mutex) {
         return EBUSY;
     }
 
+    LOCK_CHECK(__lock_check_forget(mutex));
     MutexRelease(mutex->mutex);
     FreeSysObject(ASOT_MUTEX, mutex->mutex);
 

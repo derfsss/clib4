@@ -69,8 +69,32 @@ At moment you can use:
 | 2     | WMEM_ALLOCATOR_BLOCK      |
 | 3     | WMEM_ALLOCATOR_STRICT     |
 | 4     | WMEM_ALLOCATOR_BLOCK_FAST |
+| 5     | WMEM_ALLOCATOR_GUARD      |
+| 6     | WMEM_ALLOCATOR_GUARD_BEFORE |
 
 The default one is `WMEM_ALLOCATOR_BLOCK`. `WMEM_ALLOCATOR_SIMPLE` can crash on some situation. Please refer to `wmem/wmem_core.h` for all details. 
+
+#### Finding memory errors
+
+`CLIB4_MEMORY_ALLOCATOR=5` gives each allocation pages of its own, which end at a page that the MMU keeps closed. A
+program that reads or writes behind an allocation, or uses memory it has freed, stops at that very instruction; before the
+system's crash report, clib4 says on the error output and the serial port which memory it was and who allocated and freed
+it. Memory freed twice, a pointer that `malloc()` did not return, and writes that are too close to the allocation for
+the MMU to see (found when it is freed) are reported in the same way, and the program ends with `abort()`. No new build is
+needed, but only programs that are not stripped show the names of their functions.
+
+`6` has the closed page before the allocation instead.
+
+- Each allocation takes at least 8 KB, and freed memory stays closed until there are 32 MB of it (`CLIB4_MEMORY_KEEP`, in MB).
+- The closed page begins at a multiple of 16 bytes: reading up to 15 bytes behind an allocation is not noticed.
+- Only what goes through `malloc()` is guarded, not variables. On ARM there is no report before the crash.
+
+`CLIB4_LEAK_CHECK=1` works with all allocators. At the end it reports memory that was not freed and to which no pointer is
+left in the data of the program, by the place that allocated it; files and sockets that are still
+open; and signals that were not freed. Memory that only a local variable of `main()` points to when the program calls `exit()`
+counts as lost, and so does what only the data of a shared object points to. With it `malloc_dump()` also shows who made the allocations.
+
+Set these variables for the one program only, with `Set` in its Shell, as all programs see them in `ENV:`.
 
 To enable memory debug set `MEMORY_DEBUG` to 1 in `wmem_core.h` or pass it in GNUMakefile when compiling
 
@@ -160,6 +184,10 @@ Clib4 now contain also libauto with almost all OS4 components. We'll try to keep
 Clib4 now contain a native pthread implementation with some functions are not present in the pthread.library.  
 All mutex* function now use OS4 Mutexes instead of Semaphores
 
+To look for deadlocks in a program with threads, set the env variable `CLIB4_LOCK_CHECK` to 1 before you start it:
+libpthread then reports locks that are taken in different orders, also if the deadlock did not happen, and other wrong
+uses of them. With 2 the program stops with `abort()` at the first report. See `library/pthread/README.md`.
+
 ### librt
 
 aio* functions are present, and they are in librt (like on linux). Pthreads are needed to use all aio* functions
@@ -221,6 +249,56 @@ native sockets. The user doesn't need to change anything in the linux code. Ever
 To use `debug` functions you have to explicitly pass `DEBUG=true` to GNUMakefile.os4 and
 debug functions will be enabled
 If you want debug information in a non-debug build of the library you can pass `STABS=-g` to GNUMakefile.
+
+### Finding errors in programs
+
+**libubsan**: a program compiled and linked with `-fsanitize=undefined` (GCC 6 to 15, C and C++) says on the standard error
+output where it does what C does not define, and goes on:
+
+```
+main.c:12:9: runtime error: signed integer overflow: 2147483647 + 1 cannot be represented in type 'int'
+```
+
+Each place is reported once. Without the library, `-fsanitize=undefined -fsanitize-undefined-trap-on-error` (also
+`-fsanitize-trap=undefined` in newer versions) stops the program without a word. `UBSAN_OPTIONS` has settings, separated by `:`
+
+| Option             | Default | Meaning                                                       |
+|--------------------|---------|---------------------------------------------------------------|
+| `halt_on_error`    | 0       | 1: the first report ends the program                          |
+| `exitcode`         | 1       | what the program returns then                                 |
+| `print_stacktrace` | 0       | 1: the calls that led to the place follow (see `execinfo.h`)  |
+
+With `-fno-sanitize-recover=undefined` every report ends the program. Limits: other options of GCC's library are ignored;
+`-static` and `-static-libubsan` do not link, as GCC then wants a file `libsanitizer.spec` (the library is linked statically
+anyway); the other sanitizers (`address`, `thread`, `leak`) do not exist here; names of C++ templates in the reports of
+`-fsanitize=vptr` are in the form of the linker (`c++filt -t` translates them); GCC 6 sometimes names the type of an array
+where it means that of its elements. Code compiled by clang is not supported.
+
+**_FORTIFY_SOURCE**: with `-O1` or more and `-D_FORTIFY_SOURCE=1` or `2`, calls that write to a buffer whose size the
+compiler knows check it: the copying, filling and appending functions of `string.h` (but not `strlcpy()` and `strlcat()`),
+`sprintf()`, `snprintf()`, `vsprintf()`, `vsnprintf()`, `fgets()`, `fread()`, `read()`, `recv()`, `recvfrom()` and
+`getcwd()`. One that would write too much prints `*** buffer overflow detected ***: terminated` and calls `abort()`. With 2,
+the functions for strings may not write over the end of a member of a structure either; higher values are as 2. `%n` is
+allowed in every format. Functions for wide characters are not checked, and there are no checks with clang.
+
+**-finstrument-functions**: programs compiled with it can be linked. `__cyg_profile_func_enter()` and
+`__cyg_profile_func_exit()` do nothing until the program defines its own.
+
+All of this is linked into the program, so it runs with any clib4.library that the program could use before. It is not
+tested on ARM. The tests are in `test_programs/ubsan`, `test_programs/fortify` and `test_programs/profile/instrument*.c`.
+
+### Profiler
+
+`CLIB4_PROFILE=<file>` shows where a program spends its CPU time, without building it anew. 250 times a second
+(`CLIB4_PROFILE_RATE`, at most 2000) a process of clib4 looks at the stack of each thread that has used CPU time since the last
+look. At the end of the program the file has a line for each stack, with its time in microseconds:
+
+    main;main;parse;next_word 181330
+    threads;worker;compress 92114
+
+`flamegraph.pl` and speedscope.app read it. A program must not be stripped, or it shows offsets instead of names. Time
+in which a program waits is not in it. PowerPC only. All programs that see the variable write to the same file: use `Set` in
+the Shell of the one program, not `SetEnv`.
 
 ### Misc
 

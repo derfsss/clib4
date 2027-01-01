@@ -906,6 +906,11 @@ struct _clib4 {
     /* The default random() state table, one per program. x points into it
      * until initstate() or setstate() selects a table of the caller's. */
     uint32_t __random_state[32];
+
+    /* The sampling profiler while it runs (debug/sampler.c). It is used only
+     * inside the library, so it is behind the fields above, which keep
+     * their offsets. */
+    void *__sampler;
 };
 
 /* The ticks in CC, the record of a task that is not running now: read again

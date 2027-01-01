@@ -32,9 +32,19 @@ realloc(void *ptr, size_t size) {
     result = wmem_realloc(allocator, ptr, size);
     if (result == NULL) {
         SHOWMSG("could not reallocate memory");
+    } else if (__clib4_unlikely(allocator->leaks != NULL)) {
+        __leak_check_remove(allocator, ptr);
+        __leak_check_add(allocator, result, size);
     }
 
     __memory_unlock(__clib4);
+
+    /* Not with the lock held: other threads need it to end */
+    if (__clib4_unlikely(allocator->failed)) {
+        /* Once: the end of the program frees more */
+        allocator->failed = false;
+        abort();
+    }
 
     /* The size is never 0 here, so NULL always means that there is no
        memory; the old block is still valid. */

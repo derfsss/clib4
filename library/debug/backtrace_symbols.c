@@ -46,8 +46,16 @@ __backtrace_line(void *address, char *line, size_t size) {
             break;
         case DEBUG_SYMBOL_MODULE:
         case DEBUG_SYMBOL_MODULE_STABS:
-            len = snprintf(line, size, "%p %s+0x%lx [%s]", address, name, (unsigned long) symbol->Offset,
-                           symbol->SourceFileName ? (const char *) symbol->SourceFileName : "");
+            /* The function's name when it is known, with the module's name
+               behind it; else the module's name and the source file. */
+            if (symbol->SourceFunctionName != NULL)
+                len = snprintf(line, size, "%p %s+0x%lx [%s]", address, (const char *) symbol->SourceFunctionName,
+                               (unsigned long) symbol->Offset,
+                               symbol->Name ? (const char *) symbol->Name
+                                            : symbol->SourceFileName ? (const char *) symbol->SourceFileName : "");
+            else
+                len = snprintf(line, size, "%p %s+0x%lx [%s]", address, name, (unsigned long) symbol->Offset,
+                               symbol->SourceFileName ? (const char *) symbol->SourceFileName : "");
             break;
         default:
             /* Fallback to address */
