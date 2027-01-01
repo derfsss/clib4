@@ -156,18 +156,19 @@ __raise_r(struct _clib4 *__clib4, int sig, BOOL wake_main, BOOL *handled) {
                     /* Read before the call: SA_RESETHAND clears the action */
                     BOOL restart = (__clib4->action_array[sig].sa_flags & SA_RESTART) != 0;
 
+                    /* On another task than the main one: see __SIGNAL_HANDLER_RUNS.
+                       A handler that interrupts such a handler leaves the mark
+                       to the outer one. Marked before the signal is counted:
+                       who sees the count also sees the mark. */
+                    BOOL marks = __clib4->self != NULL && (struct Task *) __clib4->self != FindTask(NULL) &&
+                                 (__atomic_fetch_or(&__clib4->local_signals_blocked, __SIGNAL_HANDLER_RUNS, __ATOMIC_SEQ_CST) &
+                                  __SIGNAL_HANDLER_RUNS) == 0;
+
                     /* Counted before the handler runs: a wait on another
                        task that sees what the handler did (a byte it wrote
                        to a pipe that select() watches) also sees that a
                        signal was caught, and ends with EINTR. */
                     __atomic_fetch_add(&__clib4->__signals_caught, 1, __ATOMIC_SEQ_CST);
-
-                    /* On another task than the main one: see __SIGNAL_HANDLER_RUNS.
-                       A handler that interrupts such a handler leaves the mark
-                       to the outer one. */
-                    BOOL marks = __clib4->self != NULL && (struct Task *) __clib4->self != FindTask(NULL) &&
-                                 (__atomic_fetch_or(&__clib4->local_signals_blocked, __SIGNAL_HANDLER_RUNS, __ATOMIC_SEQ_CST) &
-                                  __SIGNAL_HANDLER_RUNS) == 0;
 
                     SHOWMSG("Calling the handler");
                     (*handler)(sig);
