@@ -1401,8 +1401,10 @@ struct Clib4IFace {
     int (* siginterrupt) (int sig, int flag);                                                                                                        /* 4540 */
     const char * (* __get_ctype_table) (void);                                                                                                       /* 4544 */
     APTR (* __reap_start_thread) (APTR entry, const struct TagItem *tags);                                                                            /* 4548 */
-    int (* mkfifo) (const char *path_name, mode_t mode);                                                                                              /* 4552 */
-    int (* accept4) (int sockfd, struct sockaddr *cliaddr, socklen_t *addrlen, int flags);                                                            /* 4556 */
+    struct mallinfo (* mallinfo) (void);                                                                                                              /* 4552 */
+    struct mallinfo2 (* mallinfo2) (void);                                                                                                            /* 4556 */
+    int (* mkfifo) (const char *path_name, mode_t mode);                                                                                              /* 4560 */
+    int (* accept4) (int sockfd, struct sockaddr *cliaddr, socklen_t *addrlen, int flags);                                                            /* 4564 */
 };
 
 #if defined(__arm__)
